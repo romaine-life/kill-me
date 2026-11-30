@@ -5,7 +5,7 @@ Generated muscle anatomy illustrations for the soreness tracker.
 ## Services
 
 | Service | Key Vault Secret | Use Case |
-|---------|-----------------|----------|
+| --------- | ----------------- | ---------- |
 | OpenAI (`gpt-image-1`) | `openai-api-key` | Base anatomy illustrations (best prompt adherence) |
 | Replicate (Flux Dev) | `replicate-api-key` | Stylized variants, img2img, LoRA training (no content filter) |
 
@@ -21,7 +21,7 @@ Each muscle group needs:
 
 ## Folder Structure
 
-```
+```text
 deltoids/
   reference/        # Bodyworks Prime accuracy benchmarks (not shipped)
   training/          # LoRA training images
@@ -33,18 +33,23 @@ deltoids/
 Two LoRAs to be trained on Replicate:
 
 ### LoRA 1: Anatomy Style
+
 Teaches the model what correct anatomy illustrations look like.
+
 - **Training images**: Generate 10-15 in ChatGPT showing isolated muscles on skeleton
 - **Target style**: Clean, Netter/Bodyworks style, single highlighted muscle, white background
 - **Status**: Need to generate training set in ChatGPT
 
 ### LoRA 2: Galactus Character
+
 Teaches the model what Galactus looks like.
+
 - **Training images**: 6 collected (4 wallpapers + 2 reference images)
 - **Location**: `deltoids/training/galactus/`
 - **Status**: Ready (could use a few more full-body shots)
 
 ### Usage
+
 Stack both LoRAs at generation time on Replicate's Flux Dev. Anatomy LoRA handles the style, Galactus LoRA handles the character. Prompt describes the specific muscle.
 
 ## Generation Notes
@@ -52,7 +57,7 @@ Stack both LoRAs at generation time on Replicate's Flux Dev. Anatomy LoRA handle
 ### Model Comparison
 
 | Model | Pros | Cons |
-|-------|------|------|
+| ------- | ------ | ------ |
 | `gpt-image-1` (GPT-4o) | Best isolation, follows negative instructions, good anatomy | Content filter blocks copyrighted characters |
 | `dall-e-3` | N/A | Poor prompt adherence, ignore exclusions, inconsistent |
 | Flux Dev (Replicate) | Sharp output, no content filter, img2img support | Worse isolation, adds rogue muscles, blobby shapes |
@@ -71,7 +76,8 @@ Stack both LoRAs at generation time on Replicate's Flux Dev. Anatomy LoRA handle
 ### Best Prompts
 
 **GPT-4o v11 (best overall):**
-```
+
+```text
 Medical textbook plate of ONLY the deltoid muscle on a skeleton, Frank Netter
 illustration style. PURE LATERAL VIEW from the side. Show a full skeleton from
 skull to mid-torso in profile. The ONLY muscle on the entire skeleton is the
@@ -84,7 +90,8 @@ background. No labels, no text, no other muscles anywhere.
 ```
 
 **Replicate v4 (cleanest Flux result):**
-```
+
+```text
 3D anatomy illustration, lateral view of a human skeleton from the side. White
 bones on white background. The deltoid is the ONLY muscle visible, colored in
 red. The deltoid sits as a compact rounded cap ON TOP of the outer shoulder

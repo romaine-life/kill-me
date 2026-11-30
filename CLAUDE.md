@@ -129,7 +129,7 @@ same-origin Express API on the always-running AKS pod. Logging workouts, changin
 the current day, and admin actions require signing in via auth.romaine.life — the
 central identity service that owns the user table and the role claim
 (`admin`/`user`/`pending`). Admins are promoted manually via
-https://auth.romaine.life/admin.
+<https://auth.romaine.life/admin>.
 
 ### Data flow
 
