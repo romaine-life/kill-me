@@ -24,7 +24,7 @@ FROM artifacts.home.romaine.life/dockerhub/library/node:20-alpine@sha256:fb4cd12
 
 WORKDIR /app
 
-# @romaine-life/logline comes from Forgejo's npm registry (backend/.npmrc), read with CI's sign-in.
+# @ordos/logline comes from Forgejo's npm registry (backend/.npmrc), read with CI's sign-in.
 COPY backend/package*.json backend/.npmrc backend/
 ARG NPM_CONFIG_REGISTRY=https://artifacts.home.romaine.life/npm/npm/
 RUN --mount=type=secret,id=FORGEJO_PACKAGES_TOKEN,env=FORGEJO_PACKAGES_TOKEN cd backend && npm ci --omit=dev

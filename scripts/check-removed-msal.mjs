@@ -21,6 +21,7 @@ const ignoredDirs = new Set([
   '.vite',
   '.venv',
   '__pycache__',
+  '_ci', // CI's own checkout of pipeline-templates' suites, not this repository's code
   'build',
   'coverage',
   'dist',

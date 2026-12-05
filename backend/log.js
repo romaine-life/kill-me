@@ -1,4 +1,4 @@
-// The backend's log: the estate's one log line (romaine-life/logline, AHT-204) on stdout,
+// The backend's log: the estate's one log line (ordos/logline, AHT-204) on stdout,
 // which the cluster ships.
 //
 //   2026-11-26T14:02:11.408-08:00 pid=1 info request method=GET path=/api/workouts status=200 ms=42
@@ -10,7 +10,7 @@
 //
 // The migration scripts run by hand (migrations/apply.js, migrations/dry-run.js) keep their
 // console output: it is a report for the person running them, not the service's log.
-import { Logger, redact } from '@romaine-life/logline';
+import { Logger, redact } from '@ordos/logline';
 
 const stdout = Logger.stream(process.stdout);
 
