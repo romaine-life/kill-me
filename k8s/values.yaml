@@ -1,11 +1,11 @@
 # The image by release tag and digest, and the release it is, both written by the suite's
 # pin PR on each release: each field under release is named for what it takes.
-image: romainecr.azurecr.io/kill-me:v1.5.5@sha256:a67cccc99f784e23f8b2f4c07a972dbcd0622d70dbdb38a4ea00364e66f88039
+image: romainecr.azurecr.io/kill-me:v1.5.6@sha256:dcd28f8b9d4c763c1abd5b0ea0b94b44ca4851991cc938fbdb88779cd492f1b6
 imagePullPolicy: IfNotPresent
 
 release:
-  version: "1.5.5"
-  date: "2026-12-05T17:04:35Z"
+  version: "1.5.6"
+  date: "2026-12-06T12:34:55Z"
 
 name: kill-me
 namespace: kill-me
