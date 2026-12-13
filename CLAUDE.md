@@ -24,8 +24,10 @@ PR, merge or release (kb `personal-repo-work-includes-merge-release`,
    its description linking the session's work package
    (`https://openproject.home.romaine.life/wp/<ID>`). anvil lands it once CI passes.
 3. Follow it yourself in a background watcher (`pull-request watch`) to merged, then to the
-   release's pin PR merged and the new version showing at `/api/version`. Nothing else
-   follows it for you (kb `hub-outside-at-claude`).
+   release's pin PR merged and that release showing at `/api/version`. Wait for the
+   release your PR's own release run published (`pull-request times <PR>` names it, e.g.
+   `published v1.5.10`), not for any newer version: a PR ahead of yours in anvil releases
+   first. Nothing else follows it for you (kb `hub-outside-at-claude`).
 
 Before any commit, push or PR, also read the rest of the home PR rules: `kb search pull request`.
 
