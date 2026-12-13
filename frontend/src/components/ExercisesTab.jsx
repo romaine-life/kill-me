@@ -10,6 +10,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { ChevronLeft, ChevronRight, Plus, Copy, X, Search } from 'lucide-react';
 import { apiFetch } from '../api/client.js';
 import { useApi } from '../api/useApi.js';
+import { logEvent, namesOf } from '../api/events.js';
 import { getDays, getDaySlugs, getDayInfo } from '../utils/dayConfig.js';
 import { AnatomyDiagram } from './AnatomyDiagrams.jsx';
 import { ExercisePose } from './ExercisePoses.jsx';
@@ -203,6 +204,49 @@ export function ExercisesTab({ currentDay, isAdmin, initialDay, initialExercise 
 
   const exercise = filteredExercises[currentIndex];
 
+  // What the visitor searched for and what the list showed, once typing settles
+  // (api/events.js). Searching never reaches the server otherwise.
+  useEffect(() => {
+    if (loading) return;
+    const timer = setTimeout(() => {
+      const slugs = getDaySlugs();
+      const days = slugs.filter(slug => enabledDays[slug]);
+      logEvent('exercises', 'filter', {
+        query: searchText.trim(),
+        tags: [...activeTags].join(','),
+        days: days.length === slugs.length ? 'all' : days.join(','),
+        results: filteredExercises.length,
+        total: allExercises.length,
+        matches: namesOf(filteredExercises),
+      });
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [loading, searchText, activeTags, enabledDays, filteredExercises, allExercises.length]);
+
+  // Which card is on screen.
+  const shownName = exercise?.name ?? '';
+  useEffect(() => {
+    if (loading || !shownName) return;
+    const timer = setTimeout(() => {
+      logEvent('exercises', 'show', { name: shownName, position: currentIndex + 1, of: filteredExercises.length });
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [loading, shownName, currentIndex, filteredExercises.length]);
+
+  // The admin "add existing" search and what it offered.
+  useEffect(() => {
+    if (!showAddExisting) return;
+    const timer = setTimeout(() => {
+      logEvent('exercises', 'add-existing-search', {
+        query: addSearchText.trim(),
+        day: addTargetDay,
+        results: addableExercises.length,
+        matches: namesOf(addableExercises),
+      });
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [showAddExisting, addSearchText, addTargetDay, addableExercises]);
+
   const navigate = useCallback((dir) => {
     setDirection(dir);
     setCurrentIndex(prev => {
@@ -277,7 +321,9 @@ export function ExercisesTab({ currentDay, isAdmin, initialDay, initialExercise 
       setAllExercises(data.exercises || []);
       setShowAddExisting(false);
       setAddSearchText('');
+      logEvent('exercises', 'add-existing', { name: sourceExercise.name, day: addTargetDay, ok: true });
     } catch (error) {
+      logEvent('exercises', 'add-existing', { name: sourceExercise.name, day: addTargetDay, ok: false, error: String(error?.message ?? error) });
       console.error('Error adding existing exercise:', error);
     } finally {
       setAdding(false);
@@ -312,7 +358,9 @@ export function ExercisesTab({ currentDay, isAdmin, initialDay, initialExercise 
       setAllExercises(data.exercises || []);
       setShowNewForm(false);
       setNewExercise({ name: '', equipment: '', notes: '', targetWeight: '', targetReps: '', targetSets: '', tags: '' });
+      logEvent('exercises', 'add-new', { name: newExercise.name.trim(), day: newTargetDay, tags: tags.join(','), ok: true });
     } catch (error) {
+      logEvent('exercises', 'add-new', { name: newExercise.name.trim(), day: newTargetDay, ok: false, error: String(error?.message ?? error) });
       console.error('Error adding new exercise:', error);
     } finally {
       setAdding(false);
@@ -566,13 +614,13 @@ export function ExercisesTab({ currentDay, isAdmin, initialDay, initialExercise 
           {!showAddExisting && !showNewForm && (
             <div style={{ display: 'flex', gap: 8 }}>
               <button
-                onClick={() => { setShowAddExisting(true); setShowNewForm(false); }}
+                onClick={() => { setShowAddExisting(true); setShowNewForm(false); logEvent('exercises', 'open-add-existing', { day: addTargetDay }); }}
                 style={styles.actionBtn}
               >
                 <Copy size={16} /> Add Existing to Day
               </button>
               <button
-                onClick={() => { setShowNewForm(true); setShowAddExisting(false); }}
+                onClick={() => { setShowNewForm(true); setShowAddExisting(false); logEvent('exercises', 'open-new-exercise', { day: newTargetDay }); }}
                 style={styles.actionBtn}
               >
                 <Plus size={16} /> New Exercise
@@ -589,7 +637,7 @@ export function ExercisesTab({ currentDay, isAdmin, initialDay, initialExercise 
             >
               <div style={styles.panelHeader}>
                 <h3 style={styles.panelTitle}>Add Existing Exercise</h3>
-                <button onClick={() => { setShowAddExisting(false); setAddSearchText(''); }} style={styles.closeBtn}>
+                <button onClick={() => { setShowAddExisting(false); setAddSearchText(''); logEvent('exercises', 'close-add-existing'); }} style={styles.closeBtn}>
                   <X size={18} />
                 </button>
               </div>
@@ -671,7 +719,7 @@ export function ExercisesTab({ currentDay, isAdmin, initialDay, initialExercise 
             >
               <div style={styles.panelHeader}>
                 <h3 style={styles.panelTitle}>New Exercise</h3>
-                <button onClick={() => setShowNewForm(false)} style={styles.closeBtn}>
+                <button onClick={() => { setShowNewForm(false); logEvent('exercises', 'close-new-exercise'); }} style={styles.closeBtn}>
                   <X size={18} />
                 </button>
               </div>

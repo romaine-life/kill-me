@@ -22,6 +22,7 @@ import { createRequireAuth, requireAdmin, currentCaller } from './auth.js';
 import { fetchConfig } from './config.js';
 import { runMigrations, pendingMigrations } from './migrations/runner.js';
 import { getVersionInfo } from './version.js';
+import { createEventRoutes } from './events.js';
 import { errorText, log, requestLog } from './log.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -63,6 +64,10 @@ app.get('/api/auth/me', async (req, res) => {
   const user = await currentCaller(req);
   res.json(user);
 });
+
+// What a visitor did in the browser (searches, filters, panels), one log line each.
+// Needs no database, so it is mounted before startup finishes (backend/events.js).
+app.use(createEventRoutes());
 
 async function start() {
   const config = await fetchConfig();

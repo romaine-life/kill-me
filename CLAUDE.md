@@ -311,6 +311,19 @@ fall back from: you get a silent failure and no PNG at all. Use an isolated
 is typically `C:\Program Files\Google\Chrome\Application\chrome.exe` or Edge's
 `msedge.exe`.
 
+### Logs: what a visitor did
+
+"It didn't work" is answered from the log, never by asking which box or filter was used.
+Every request is one `request` line, and every UI action that changes what is on screen
+(tab, search, tag and day filters, the card shown, the admin add panels and their
+results) is one `ui` line, with what it returned: a result count and the names that
+matched. The frontend reports actions to `POST /api/events` (`frontend/src/api/events.js`,
+`backend/events.js`); searching and filtering never reach the server otherwise.
+
+Read them with `kubectl --context infra-aks -n kill-me logs deploy/kill-me --since=2h`.
+They are not in `search logs` yet: the AKS cluster ships no logs (IB-1). A new screen
+reports its actions the same way.
+
 ### Application releases and deployed version
 
 Each merge that changes the application releases the next `v1.5.N`, numbered like every
