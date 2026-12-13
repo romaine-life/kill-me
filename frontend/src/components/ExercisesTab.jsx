@@ -614,13 +614,13 @@ export function ExercisesTab({ currentDay, isAdmin, initialDay, initialExercise 
           {!showAddExisting && !showNewForm && (
             <div style={{ display: 'flex', gap: 8 }}>
               <button
-                onClick={() => { setShowAddExisting(true); setShowNewForm(false); logEvent('exercises', 'open-add-existing', { day: addTargetDay }); }}
+                onClick={() => { setShowAddExisting(true); setShowNewForm(false); }}
                 style={styles.actionBtn}
               >
                 <Copy size={16} /> Add Existing to Day
               </button>
               <button
-                onClick={() => { setShowNewForm(true); setShowAddExisting(false); logEvent('exercises', 'open-new-exercise', { day: newTargetDay }); }}
+                onClick={() => { setShowNewForm(true); setShowAddExisting(false); }}
                 style={styles.actionBtn}
               >
                 <Plus size={16} /> New Exercise
@@ -637,7 +637,7 @@ export function ExercisesTab({ currentDay, isAdmin, initialDay, initialExercise 
             >
               <div style={styles.panelHeader}>
                 <h3 style={styles.panelTitle}>Add Existing Exercise</h3>
-                <button onClick={() => { setShowAddExisting(false); setAddSearchText(''); logEvent('exercises', 'close-add-existing'); }} style={styles.closeBtn}>
+                <button onClick={() => { setShowAddExisting(false); setAddSearchText(''); }} style={styles.closeBtn}>
                   <X size={18} />
                 </button>
               </div>
@@ -719,7 +719,7 @@ export function ExercisesTab({ currentDay, isAdmin, initialDay, initialExercise 
             >
               <div style={styles.panelHeader}>
                 <h3 style={styles.panelTitle}>New Exercise</h3>
-                <button onClick={() => { setShowNewForm(false); logEvent('exercises', 'close-new-exercise'); }} style={styles.closeBtn}>
+                <button onClick={() => setShowNewForm(false)} style={styles.closeBtn}>
                   <X size={18} />
                 </button>
               </div>

@@ -84,6 +84,11 @@ function App() {
     logEvent('app', 'tab', { tab: activeTab });
   }, [activeTab]);
 
+  // Which Activity view is showing (Overview, Recovery, Journal, List, Calendar).
+  useEffect(() => {
+    logEvent('activity', 'view', { activity_view: activityView });
+  }, [activityView]);
+
   // Handle browser back/forward buttons
   useEffect(() => {
     const onPopState = () => {

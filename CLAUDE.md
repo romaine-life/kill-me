@@ -314,15 +314,18 @@ is typically `C:\Program Files\Google\Chrome\Application\chrome.exe` or Edge's
 ### Logs: what a visitor did
 
 "It didn't work" is answered from the log, never by asking which box or filter was used.
-Every request is one `request` line, and every UI action that changes what is on screen
-(tab, search, tag and day filters, the card shown, the admin add panels and their
-results) is one `ui` line, with what it returned: a result count and the names that
-matched. The frontend reports actions to `POST /api/events` (`frontend/src/api/events.js`,
-`backend/events.js`); searching and filtering never reach the server otherwise.
+Every request is one `request` line. Every click, keystroke (once typing settles) and
+picker change on every screen is one `ui` line, named by what the visitor saw (button
+text, label, placeholder) and the row it sits in (`context`, such as the exercise), plus
+failed API calls (`api-error`, including timeouts the server never saw) and page errors
+(`page-error`). Screens with a search or filter also log what it returned: a result count
+and the names that matched (`filter`, `add-existing-search`, `muscle-search`,
+`list-filter`). `installActionLog` in `frontend/src/api/events.js` covers every screen,
+new ones included; the server side is `POST /api/events` in `backend/events.js`.
 
 Read them with `kubectl --context infra-aks -n kill-me logs deploy/kill-me --since=2h`.
-They are not in `search logs` yet: the AKS cluster ships no logs (IB-1). A new screen
-reports its actions the same way.
+They are not in `search logs` yet: the AKS cluster ships no logs (IB-1). A new search or
+filter adds a `logEvent` call with its result count.
 
 ### Application releases and deployed version
 

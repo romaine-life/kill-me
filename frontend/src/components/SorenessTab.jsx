@@ -28,6 +28,7 @@ import { AnatomyDiagram } from './AnatomyDiagrams';
 import { SorenessLanes } from './SorenessLanes';
 import { colors } from '../colors';
 import { Check, Wrench, ChevronLeft, X } from 'lucide-react';
+import { logEvent, namesOf, MAX_NAMES } from '../api/events.js';
 
 // Map soreness levels to colors (green → yellow → red gradient)
 function getLevelColor(level) {
@@ -216,6 +217,20 @@ export function SorenessTab({
     if (showAllGroups || !editSource) return all;
     return all.filter((r) => visibleGroups.includes(r.group));
   }, [searchQuery, visibleGroups, showAllGroups, editSource]);
+
+  // What the muscle search offered, once typing settles (api/events.js).
+  useEffect(() => {
+    if (searchQuery.trim().length < 2) return;
+    const timer = setTimeout(() => {
+      logEvent('activity', 'muscle-search', {
+        query: searchQuery.trim(),
+        all_groups: showAllGroups || !editSource,
+        results: searchResults.length,
+        matches: namesOf(searchResults, MAX_NAMES, (r) => r.muscle ? `${r.muscle} (${r.group})` : r.group),
+      });
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [searchQuery, searchResults, showAllGroups, editSource]);
 
   // The global Add action opens the workout browser. Choosing a workout is
   // navigation to its detail page, never an implicit create or edit command.
