@@ -10,15 +10,17 @@ import { motion } from 'framer-motion';
 import { getDays } from '../utils/dayConfig';
 import { dayColor } from '../utils/dayDesign';
 
-export function DayOverride({ currentDay, onDayChange }) {
+export function DayOverride({ currentDay, onDayChange, error }) {
   const [enabled, setEnabled] = useState(false);
   const [selected, setSelected] = useState(currentDay);
   const days = getDays();
 
-  const handleSelect = (event) => {
+  // The picker shows the new day while it saves and goes back if the server refused it.
+  const handleSelect = async (event) => {
     const daySlug = event.target.value;
     setSelected(daySlug);
-    onDayChange(daySlug);
+    const saved = await onDayChange(daySlug);
+    if (!saved) setSelected(currentDay);
   };
 
   return (
@@ -28,6 +30,7 @@ export function DayOverride({ currentDay, onDayChange }) {
         <p className="text-slate-400 mb-4">
           Manually move the pointer to a different day of the cycle
         </p>
+        {error && <p role="alert" className="text-red-400 mb-4">{error}</p>}
 
         <div className="bg-slate-800/30 backdrop-blur-md rounded-xl border border-slate-700/50 p-6">
           <div className="space-y-4">

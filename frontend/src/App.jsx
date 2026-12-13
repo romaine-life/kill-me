@@ -26,6 +26,7 @@ import { ActivityRecordDetail } from './components/ActivityRecordDetail';
 import { isAdminMode } from './utils/adminMode';
 import { getTotalDays } from './utils/dayConfig';
 import { logEvent } from './api/events.js';
+import { colors } from './colors.js';
 import { RefreshCw, Activity, PenLine, Wrench, ListChecks, Menu } from 'lucide-react';
 
 // Brand string tracks the cycle length, which now comes from the active workout
@@ -51,6 +52,20 @@ function App() {
   const [activeTab, setActiveTab] = useState(() => tabFromPath(window.location.pathname));
   const { isAdmin } = useAuth();
   const { currentDay, setDay, setCurrentDay } = useWorkouts();
+
+  // A day change that the server refused stays on the old day and says so, beside the
+  // dial that made it. Resolves true when the change was saved.
+  const [dayError, setDayError] = useState(null);
+  const changeDay = useCallback(async (daySlug) => {
+    setDayError(null);
+    try {
+      await setDay(daySlug);
+      return true;
+    } catch (error) {
+      setDayError(`Couldn't change the day: ${error?.message || 'unknown error'}`);
+      return false;
+    }
+  }, [setDay]);
   const [logInitialDay, setLogInitialDay] = useState(null);
   const [logInitialDate, setLogInitialDate] = useState(null);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -275,7 +290,9 @@ function App() {
             activeTab={activeTab}
             onTabChange={handleNav}
             currentDay={currentDay}
-            onDay={isAdmin ? setDay : undefined}
+            onDay={isAdmin ? changeDay : undefined}
+            dayError={dayError}
+            onDismissDayError={() => setDayError(null)}
           />
         )}
 
@@ -286,7 +303,9 @@ function App() {
               activeTab={activeTab}
               onTabChange={handleNav}
               currentDay={currentDay}
-              onDay={isAdmin ? setDay : undefined}
+              onDay={isAdmin ? changeDay : undefined}
+              dayError={dayError}
+              onDismissDayError={() => setDayError(null)}
               compact
             />
           </div>
@@ -400,7 +419,7 @@ function App() {
           )}
 
           {activeTab === 'admin' && showAdminTab && (
-            <DayOverride currentDay={currentDay} onDayChange={setDay} />
+            <DayOverride currentDay={currentDay} onDayChange={changeDay} error={dayError} />
           )}
             </>
           )}
@@ -538,7 +557,7 @@ function TopBar({ activeTab, isMobile, showAdminTab, mobileNavOpen, onToggleMobi
   );
 }
 
-function AppSidebar({ tabs, activeTab, onTabChange, currentDay, onDay, compact = false }) {
+function AppSidebar({ tabs, activeTab, onTabChange, currentDay, onDay, dayError, onDismissDayError, compact = false }) {
   return (
     <aside style={{ ...styles.sidebar, ...(compact ? styles.sidebarCompact : {}) }}>
       <div style={styles.brand}>
@@ -550,6 +569,12 @@ function AppSidebar({ tabs, activeTab, onTabChange, currentDay, onDay, compact =
       </div>
 
       <CycleDial currentDay={currentDay} onDay={onDay} />
+      {dayError && (
+        <div role="alert" style={styles.dayError}>
+          <span>{dayError}</span>
+          <button onClick={onDismissDayError} style={styles.dayErrorDismiss} aria-label="Dismiss day error">✕</button>
+        </div>
+      )}
 
       <TabBar tabs={tabs} activeTab={activeTab} onTabChange={onTabChange} />
 
@@ -719,6 +744,27 @@ const styles = {
     fontSize: 13,
     color: 'var(--fg-primary)',
     letterSpacing: 0,
+  },
+  dayError: {
+    display: 'flex',
+    alignItems: 'flex-start',
+    gap: 8,
+    margin: '4px 0 8px',
+    padding: '6px 8px',
+    fontSize: 12,
+    lineHeight: 1.35,
+    color: colors.accent.red,
+    border: `1px solid ${colors.accent.red}`,
+    borderRadius: 6,
+  },
+  dayErrorDismiss: {
+    marginLeft: 'auto',
+    background: 'none',
+    border: 'none',
+    color: 'inherit',
+    cursor: 'pointer',
+    padding: 0,
+    fontSize: 12,
   },
   brandHost: {
     fontSize: 10,
