@@ -12,12 +12,30 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { motion } from 'framer-motion';
 import { getDayInfo, getDays } from '../utils/dayConfig';
-import { ChevronRight, ChevronLeft } from 'lucide-react';
+import { ChevronRight, ChevronLeft, Minus, Plus } from 'lucide-react';
 import { apiFetch } from '../api/client.js';
 import { todayLocal, nowLocalTime } from '../utils/dateUtils';
 import { useApi } from '../api/useApi.js';
 import { getTotalDuration, buildWalkIntervals, isSteadySession } from '../utils/cardioTemplates.js';
 import { CARDIO_CONFIG, cardioColor } from '../utils/cardioConfig.js';
+import { stepCount, countOrTarget } from '../utils/stepCount.js';
+
+// −/+ buttons under a reps or sets field, so a count can be kept during the
+// workout without typing. They sit below the field rather than beside it because
+// the fields share a three-column row on a phone.
+function CountStepper({ label, onStep }) {
+  const buttonClass = 'flex items-center justify-center h-10 rounded bg-slate-700/70 text-slate-200 hover:bg-slate-600 active:bg-cyan-600 transition-colors';
+  return (
+    <span className="mt-1.5 grid grid-cols-2 gap-1.5">
+      <button type="button" aria-label={`One fewer ${label}`} onClick={() => onStep(-1)} className={buttonClass}>
+        <Minus size={18} />
+      </button>
+      <button type="button" aria-label={`One more ${label}`} onClick={() => onStep(1)} className={buttonClass}>
+        <Plus size={18} />
+      </button>
+    </span>
+  );
+}
 
 const buildWeightEntries = (variation = {}, savedWeights = []) => {
   const savedByKey = new Map(
@@ -302,7 +320,8 @@ export function LogTab({
           weights: buildWeightEntries(dv),
           inclineDegrees: dv.targetInclineDegrees ?? '',
           reps: dv.targetReps ?? '',
-          sets: dv.targetSets ?? '',
+          sets: '',
+          targetSets: dv.targetSets ?? '',
           cableSetting: dv.cableSetting ?? '',
           useAsDefault: false,
         };
@@ -348,7 +367,9 @@ export function LogTab({
   // ─────────────────────────────────────────────
 
   const handleSubmit = async () => {
-    const completed = completedExercises.filter(ex => ex.completed);
+    const completed = completedExercises
+      .filter(ex => ex.completed)
+      .map(ex => ({ ...ex, sets: countOrTarget(ex.sets, ex.targetSets) }));
 
     if (mode === 'detailed' && completed.length === 0) {
       alert('Please complete at least one exercise');
@@ -388,6 +409,7 @@ export function LogTab({
       const loggedExercises = completed.map(({
         definitionId: _definitionId,
         useAsDefault: _useAsDefault,
+        targetSets: _targetSets,
         ...exercise
       }) => exercise);
 
@@ -941,7 +963,8 @@ export function LogTab({
                                             weights: buildWeightEntries(v),
                                             inclineDegrees: v.targetInclineDegrees ?? '',
                                             reps: v.targetReps ?? '',
-                                            sets: v.targetSets ?? '',
+                                            sets: '',
+                                            targetSets: v.targetSets ?? '',
                                             cableSetting: v.cableSetting ?? '',
                                           });
                                         }}
@@ -1050,6 +1073,10 @@ export function LogTab({
                                     onChange={(e) => updateExercise(idx, 'reps', e.target.value)}
                                     className="mt-1 w-full bg-slate-800 border border-slate-600 rounded px-3 py-3 text-base font-normal normal-case tracking-normal text-slate-200 focus:outline-none focus:border-cyan-500"
                                   />
+                                  <CountStepper
+                                    label="reps"
+                                    onStep={(delta) => updateExercise(idx, 'reps', stepCount(exercise.reps, delta))}
+                                  />
                                 </label>
                                 <label className="text-xs text-slate-400 font-bold uppercase tracking-wide">
                                   Sets
@@ -1057,8 +1084,13 @@ export function LogTab({
                                     type="text"
                                     inputMode="numeric"
                                     value={exercise.sets}
+                                    placeholder={exercise.targetSets === '' || exercise.targetSets == null ? undefined : String(exercise.targetSets)}
                                     onChange={(e) => updateExercise(idx, 'sets', e.target.value)}
-                                    className="mt-1 w-full bg-slate-800 border border-slate-600 rounded px-3 py-3 text-base font-normal normal-case tracking-normal text-slate-200 focus:outline-none focus:border-cyan-500"
+                                    className="mt-1 w-full bg-slate-800 border border-slate-600 rounded px-3 py-3 text-base font-normal normal-case tracking-normal text-slate-200 placeholder-slate-500 focus:outline-none focus:border-cyan-500"
+                                  />
+                                  <CountStepper
+                                    label="sets"
+                                    onStep={(delta) => updateExercise(idx, 'sets', stepCount(exercise.sets, delta))}
                                   />
                                 </label>
                               </div>

@@ -12,6 +12,23 @@ as a blocker. Run available repo checks first (`pull-request check` runs the sui
 checks), then use PR CI as the container build gate: the web-app suite builds the image
 and runs its `--self-test` on a PR. Only a merge to main publishes an image.
 
+## Done means live
+
+This is one of Nelson's personal repos: finishing a change here means it is running on
+workout.romaine.life, not that it is committed. Never ask whether to commit, push, open a
+PR, merge or release (kb `personal-repo-work-includes-merge-release`,
+`merged-to-main-is-released-2`). Once the change works and its tests pass:
+
+1. `pull-request check` in the worktree; fix any failure before pushing.
+2. Push the branch and open the PR on Forgejo with `pull-request create romaine-life/kill-me`,
+   its description linking the session's work package
+   (`https://openproject.home.romaine.life/wp/<ID>`). anvil lands it once CI passes.
+3. Follow it yourself in a background watcher (`pull-request watch`) to merged, then to the
+   release's pin PR merged and the new version showing at `/api/version`. Nothing else
+   follows it for you (kb `hub-outside-at-claude`).
+
+Before any commit, push or PR, also read the rest of the home PR rules: `kb search pull request`.
+
 ## The 17-Day Synergy System
 
 The cycle is Nelson's own design, optimized for **consistent daily activity** rather
