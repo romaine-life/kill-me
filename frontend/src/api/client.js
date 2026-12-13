@@ -2,6 +2,13 @@
 // Auth flows via the .romaine.life session cookie, auto-attached by the
 // browser. Set credentials: 'include' so fetch sends it.
 import { startLogin } from '../auth/index.js';
+import { currentView, logEvent } from './events.js';
+
+// A call that failed, as the visitor's browser saw it: the server log can't show a
+// timeout or a request that never arrived.
+function reportFailure(path, method, status, error) {
+  logEvent(currentView(), 'api-error', { path: path.split('?')[0], method, status, error });
+}
 
 export async function apiFetch(path, options = {}) {
   const { timeoutMs = 10_000, ...fetchOptions } = options;
@@ -25,8 +32,10 @@ export async function apiFetch(path, options = {}) {
       });
     } catch (error) {
       if (error.name === 'AbortError') {
+        reportFailure(path, fetchOptions.method || 'GET', 0, `timed out after ${timeoutMs / 1000}s`);
         throw new Error(`Request timed out after ${timeoutMs / 1000}s`);
       }
+      reportFailure(path, fetchOptions.method || 'GET', 0, String(error?.message ?? error));
       throw error;
     } finally {
       clearTimeout(timeout);
@@ -48,6 +57,7 @@ export async function apiFetch(path, options = {}) {
 
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
+    reportFailure(path, fetchOptions.method || 'GET', res.status, body.error || '');
     throw new Error(body.error || `Request failed: ${res.status}`);
   }
 

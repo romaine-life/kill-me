@@ -4,6 +4,10 @@ import { AuthProvider } from './auth/AuthContext.jsx'
 import { WorkoutModelProvider } from './api/workoutModelContext.jsx'
 import './index.css'
 import App from './App.jsx'
+import { installActionLog } from './api/events.js'
+
+// Every click, keystroke and change, on every screen, into the server log (api/events.js).
+installActionLog()
 
 // A stale document can request an asset removed by a newer deployment. The
 // inline loader in index.html performs one cache-busting reload; reaching this

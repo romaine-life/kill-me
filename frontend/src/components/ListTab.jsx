@@ -12,6 +12,7 @@ import { formatIntervalSummary } from '../utils/cardioTemplates.js';
 import { cardioColor, cardioName } from '../utils/cardioConfig.js';
 import { dayColor, pad2, sorenessTierColor } from '../utils/dayDesign';
 import { daysBetween } from '../utils/sorenessLink';
+import { logEvent } from '../api/events.js';
 import {
   Bike,
   Activity,
@@ -94,6 +95,12 @@ export function ListTab({ onWorkoutClick, onCardioClick, onSorenessClick }) {
       soreness: sorenessEntries.length,
     };
   }, [workouts, cardioSessions, sorenessEntries]);
+
+  // Which filter is on and what the list showed (api/events.js).
+  useEffect(() => {
+    if (loading) return;
+    logEvent('activity', 'list-filter', { filter, results: items.length, days: groups.length });
+  }, [loading, filter, items.length, groups.length]);
 
   const allDates = useMemo(
     () => [
