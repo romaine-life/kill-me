@@ -25,6 +25,7 @@ import { CycleDial } from './components/CycleDial';
 import { ActivityRecordDetail } from './components/ActivityRecordDetail';
 import { isAdminMode } from './utils/adminMode';
 import { getTotalDays } from './utils/dayConfig';
+import { logEvent } from './api/events.js';
 import { RefreshCw, Activity, PenLine, Wrench, ListChecks, Menu } from 'lucide-react';
 
 // Brand string tracks the cycle length, which now comes from the active workout
@@ -77,6 +78,11 @@ function App() {
       window.history.pushState(null, '', target);
     }
   }, []);
+
+  // Which tab is open, by click or by back/forward (api/events.js).
+  useEffect(() => {
+    logEvent('app', 'tab', { tab: activeTab });
+  }, [activeTab]);
 
   // Handle browser back/forward buttons
   useEffect(() => {
