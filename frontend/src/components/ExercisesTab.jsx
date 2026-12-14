@@ -70,6 +70,21 @@ function collectAllTags(exercises) {
   return [...tagSet].sort();
 }
 
+// The picker value for typing a new equipment name; no real equipment is called this.
+const OTHER_EQUIPMENT = '__other__';
+
+// Distinct equipment names across the library, sorted, ignoring blanks, "None" (the
+// picker's own empty choice) and case repeats.
+function collectEquipment(exercises) {
+  const byKey = new Map();
+  for (const ex of exercises) {
+    const name = (ex.equipment || '').trim();
+    const key = name.toLowerCase();
+    if (name && key !== 'none' && !byKey.has(key)) byKey.set(key, name);
+  }
+  return [...byKey.values()].sort((a, b) => a.localeCompare(b));
+}
+
 // Get anatomy groups for an exercise based on its tags
 function getAnatomyGroups(exercise) {
   const groups = new Set();
@@ -148,6 +163,10 @@ export function ExercisesTab({ currentDay, isAdmin, initialDay, initialExercise 
   }, [fetchAllExercises]);
 
   const allTags = useMemo(() => collectAllTags(allExercises), [allExercises]);
+  // Every equipment value already in the library, for the new-exercise picker.
+  const equipmentOptions = useMemo(() => collectEquipment(allExercises), [allExercises]);
+  // "Other…" in the picker: the equipment is typed instead of chosen.
+  const [customEquipment, setCustomEquipment] = useState(false);
 
   // Apply filters
   const filteredExercises = useMemo(() => {
@@ -379,6 +398,7 @@ export function ExercisesTab({ currentDay, isAdmin, initialDay, initialExercise 
       setAllExercises(data.exercises || []);
       setShowNewForm(false);
       setNewExercise({ name: '', equipment: '', notes: '', targetWeight: '', targetReps: '', targetSets: '', tags: '' });
+      setCustomEquipment(false);
       logEvent('exercises', 'add-new', { name: newExercise.name.trim(), day: newTargetDay, tags: tags.join(','), ok: true });
     } catch (error) {
       logEvent('exercises', 'add-new', { name: newExercise.name.trim(), day: newTargetDay, ok: false, error: String(error?.message ?? error) });
@@ -822,13 +842,37 @@ export function ExercisesTab({ currentDay, isAdmin, initialDay, initialExercise 
                 onChange={e => setNewExercise(prev => ({ ...prev, name: e.target.value }))}
                 style={styles.input}
               />
-              <input
-                type="text"
-                placeholder="Equipment (e.g. Smith Machine, Dumbbells)"
-                value={newExercise.equipment}
-                onChange={e => setNewExercise(prev => ({ ...prev, equipment: e.target.value }))}
-                style={styles.input}
-              />
+              <select
+                aria-label="Equipment"
+                value={customEquipment ? OTHER_EQUIPMENT : newExercise.equipment}
+                onChange={e => {
+                  const value = e.target.value;
+                  const other = value === OTHER_EQUIPMENT;
+                  setCustomEquipment(other);
+                  setNewExercise(prev => ({ ...prev, equipment: other ? '' : value }));
+                }}
+                style={{
+                  ...styles.input,
+                  cursor: 'pointer',
+                  color: newExercise.equipment || customEquipment ? colors.text.primary : colors.text.tertiary,
+                }}
+              >
+                <option value="" style={styles.option}>Equipment (none)</option>
+                {equipmentOptions.map(name => (
+                  <option key={name} value={name} style={styles.option}>{name}</option>
+                ))}
+                <option value={OTHER_EQUIPMENT} style={styles.option}>Other…</option>
+              </select>
+              {customEquipment && (
+                <input
+                  type="text"
+                  placeholder="New equipment name"
+                  value={newExercise.equipment}
+                  onChange={e => setNewExercise(prev => ({ ...prev, equipment: e.target.value }))}
+                  style={styles.input}
+                  autoFocus
+                />
+              )}
               <input
                 type="text"
                 placeholder="Notes (optional)"
@@ -1340,6 +1384,10 @@ const styles = {
     outline: 'none',
     marginBottom: 8,
     boxSizing: 'border-box',
+  },
+  option: {
+    backgroundColor: colors.bg.surface,
+    color: colors.text.primary,
   },
   submitBtn: {
     width: '100%',
