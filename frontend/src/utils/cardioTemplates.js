@@ -33,3 +33,15 @@ export const buildWalkIntervals = (speedMph, durationMinutes) => [
 
 export const isSteadySession = (treadmill) =>
   (treadmill?.intervals || []).length === 1;
+
+// Whether the entered pace and duration are already the steady template's stored
+// default, so writing them back would change nothing (the log form then greys
+// out its "This is the new default" box). Blank or unparseable entries never
+// match: the walk can't be logged without both.
+export function isWalkAtDefault(template, speed, duration) {
+  const intervals = template?.intervals || [];
+  if (intervals.length !== 1) return false;
+  const [stored] = intervals;
+  const same = (entered, value) => entered !== '' && entered != null && parseFloat(entered) === value;
+  return stored.type === 'walk' && same(speed, stored.speedMph) && same(duration, stored.durationMinutes);
+}

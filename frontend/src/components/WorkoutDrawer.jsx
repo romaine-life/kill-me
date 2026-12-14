@@ -16,9 +16,10 @@ import { ChevronRight, ChevronLeft, Minus, Plus } from 'lucide-react';
 import { apiFetch } from '../api/client.js';
 import { todayLocal, nowLocalTime } from '../utils/dateUtils';
 import { useApi } from '../api/useApi.js';
-import { getTotalDuration, buildWalkIntervals, isSteadySession } from '../utils/cardioTemplates.js';
+import { getTotalDuration, buildWalkIntervals, isSteadySession, isWalkAtDefault } from '../utils/cardioTemplates.js';
 import { CARDIO_CONFIG, cardioColor } from '../utils/cardioConfig.js';
 import { stepCount, countOrTarget } from '../utils/stepCount.js';
+import { getDefaultVariation, isAlreadyDefault } from '../utils/exerciseDefault.js';
 
 // −/+ buttons under a reps or sets field, so a count can be kept during the
 // workout without typing. They sit below the field rather than beside it because
@@ -52,20 +53,6 @@ const buildWeightEntries = (variation = {}, savedWeights = []) => {
       value: saved?.value ?? field.targetWeight ?? '',
     };
   });
-};
-
-// Get the default variation for an exercise (handles pre-migration flat fields).
-const getDefaultVariation = (exercise) => {
-  const variations = exercise.variations;
-  if (!variations || !Array.isArray(variations) || variations.length === 0) {
-    return {
-      name: 'Standard',
-      targetWeight: exercise.targetWeight,
-      targetReps: exercise.targetReps,
-      targetSets: exercise.targetSets,
-    };
-  }
-  return variations.find((variation) => variation.default) || variations[0];
 };
 
 export function LogTab({
@@ -140,6 +127,9 @@ export function LogTab({
   // dropdown but carries a pace instead of an interval list.
   const selectedTemplate = templates.find(t => t.id === cardioTemplateId) || null;
   const isWalkSelected = !!selectedTemplate?.steady;
+  // Nothing to promote when the entered pace and duration already are the default.
+  const walkAlreadyDefault = isWalkSelected && isWalkAtDefault(selectedTemplate, walkSpeed, walkDuration);
+  const walkPromoting = walkUseAsDefault && !walkAlreadyDefault;
 
   const dateInputRef = useRef(null);
   const cardioDateRef = useRef(null);
@@ -378,7 +368,10 @@ export function LogTab({
 
     setSubmitting(true);
     try {
-      const defaultUpdates = completed.filter(ex => ex.useAsDefault && ex.definitionId);
+      const defaultUpdates = completed.filter(ex => ex.useAsDefault && ex.definitionId && !isAlreadyDefault(
+        exercises.find(definition => definition.id === ex.definitionId),
+        ex,
+      ));
       try {
         await Promise.all(defaultUpdates.map(ex =>
           apiFetch(`/api/exercises/${encodeURIComponent(ex.definitionId)}/default`, {
@@ -529,7 +522,7 @@ export function LogTab({
         // Promote the entered pace to the template before logging, mirroring how a
         // strength exercise promotes its default: if the default cannot be saved,
         // nothing is logged, so the two never disagree.
-        if (walkUseAsDefault) {
+        if (walkPromoting) {
           try {
             await apiFetch(`/api/cardio-templates/${encodeURIComponent(selectedTemplate.id)}`, {
               method: 'PUT',
@@ -1094,24 +1087,36 @@ export function LogTab({
                                   />
                                 </label>
                               </div>
-                              <label className={`flex items-start gap-3 rounded-lg border px-3 py-3 cursor-pointer transition-colors ${
-                                exercise.useAsDefault
-                                  ? 'border-cyan-400/60 bg-cyan-500/10'
-                                  : 'border-slate-600/60 bg-slate-800/40 hover:border-slate-500'
-                              }`}>
-                                <input
-                                  type="checkbox"
-                                  checked={exercise.useAsDefault}
-                                  onChange={(e) => updateExercise(idx, 'useAsDefault', e.target.checked)}
-                                  className="mt-0.5 w-5 h-5 rounded bg-slate-800 border-slate-600 text-cyan-500 focus:ring-cyan-500 focus:ring-offset-0 cursor-pointer"
-                                />
-                                <span>
-                                  <span className="block text-sm font-bold text-slate-200">This is the new default</span>
-                                  <span className="block mt-0.5 text-xs text-slate-400">
-                                    Prefill this variation and these values next time.
-                                  </span>
-                                </span>
-                              </label>
+                              {(() => {
+                                // Nothing to promote when the entered values already are the default.
+                                const alreadyDefault = isAlreadyDefault(exDef, exercise);
+                                const promoting = exercise.useAsDefault && !alreadyDefault;
+                                return (
+                                  <label className={`flex items-start gap-3 rounded-lg border px-3 py-3 transition-colors ${
+                                    alreadyDefault
+                                      ? 'border-slate-700/60 bg-slate-800/20 opacity-50 cursor-not-allowed'
+                                      : promoting
+                                        ? 'border-cyan-400/60 bg-cyan-500/10 cursor-pointer'
+                                        : 'border-slate-600/60 bg-slate-800/40 hover:border-slate-500 cursor-pointer'
+                                  }`}>
+                                    <input
+                                      type="checkbox"
+                                      checked={promoting}
+                                      disabled={alreadyDefault}
+                                      onChange={(e) => updateExercise(idx, 'useAsDefault', e.target.checked)}
+                                      className="mt-0.5 w-5 h-5 rounded bg-slate-800 border-slate-600 text-cyan-500 focus:ring-cyan-500 focus:ring-offset-0 cursor-pointer disabled:cursor-not-allowed"
+                                    />
+                                    <span>
+                                      <span className="block text-sm font-bold text-slate-200">This is the new default</span>
+                                      <span className="block mt-0.5 text-xs text-slate-400">
+                                        {alreadyDefault
+                                          ? 'These values are already the default.'
+                                          : 'Prefill this variation and these values next time.'}
+                                      </span>
+                                    </span>
+                                  </label>
+                                );
+                              })()}
                             </div>
                             );
                           })()}
@@ -1302,21 +1307,26 @@ export function LogTab({
             )}
 
             {isWalkSelected && !isCardioEditMode && (
-              <label className={`flex items-start gap-3 rounded-lg border px-3 py-3 cursor-pointer transition-colors ${
-                walkUseAsDefault
-                  ? 'border-emerald-400/60 bg-emerald-500/10'
-                  : 'border-slate-600/60 bg-slate-800/40 hover:border-slate-500'
+              <label className={`flex items-start gap-3 rounded-lg border px-3 py-3 transition-colors ${
+                walkAlreadyDefault
+                  ? 'border-slate-700/60 bg-slate-800/20 opacity-50 cursor-not-allowed'
+                  : walkPromoting
+                    ? 'border-emerald-400/60 bg-emerald-500/10 cursor-pointer'
+                    : 'border-slate-600/60 bg-slate-800/40 hover:border-slate-500 cursor-pointer'
               }`}>
                 <input
                   type="checkbox"
-                  checked={walkUseAsDefault}
+                  checked={walkPromoting}
+                  disabled={walkAlreadyDefault}
                   onChange={(e) => setWalkUseAsDefault(e.target.checked)}
-                  className="mt-0.5 w-5 h-5 rounded bg-slate-800 border-slate-600 text-emerald-500 focus:ring-emerald-500 focus:ring-offset-0 cursor-pointer"
+                  className="mt-0.5 w-5 h-5 rounded bg-slate-800 border-slate-600 text-emerald-500 focus:ring-emerald-500 focus:ring-offset-0 cursor-pointer disabled:cursor-not-allowed"
                 />
                 <span>
                   <span className="block text-sm font-bold text-slate-200">This is the new default</span>
                   <span className="block mt-0.5 text-xs text-slate-400">
-                    Prefill this pace and duration next time.
+                    {walkAlreadyDefault
+                      ? 'This pace and duration are already the default.'
+                      : 'Prefill this pace and duration next time.'}
                   </span>
                 </span>
               </label>
