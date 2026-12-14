@@ -20,7 +20,7 @@ const NAME = /^[a-z][a-z0-9-]{0,39}$/;
 const FIELD = /^[a-z][a-z0-9_]{0,29}$/;
 const RESERVED = new Set(['view', 'action', 'user', 'role']);
 export const MAX_FIELDS = 12;
-export const VALUE_LIMIT = 300;
+export const VALUE_LIMIT = 1000;
 export const PER_MINUTE = 120;
 
 // Plain values only; anything else is dropped rather than rejected, so a frontend
