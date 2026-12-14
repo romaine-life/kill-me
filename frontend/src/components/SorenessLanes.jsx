@@ -125,6 +125,14 @@ export function SorenessLanes({ entries, workouts, cardioSessions = [], onOpenWo
       if (!cardioByDate.has(session.date)) cardioByDate.set(session.date, []);
       cardioByDate.get(session.date).push(session);
     }
+    // A day's stack reads in the same direction as the date rail: with the
+    // oldest date on top, that day's earliest session is on top too. Two
+    // sessions given the same minute fall back to the order they were logged.
+    const byTime = (a, b) => (order === 'newest' ? -1 : 1) * (
+      (a.time || '').localeCompare(b.time || '') || (a.createdAt || '').localeCompare(b.createdAt || '')
+    );
+    for (const list of workoutsByDate.values()) list.sort(byTime);
+    for (const list of cardioByDate.values()) list.sort(byTime);
 
     // A date earns a full row if something happens on it, or if a stripe is
     // mid-run through it. A stripe must never be collapsed through, or its
