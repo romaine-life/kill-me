@@ -5,9 +5,9 @@
 // equipment, and text search. Admin users can add new exercises or copy
 // existing exercises from other days.
 
-import { useState, useEffect, useMemo, useCallback } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { ChevronLeft, ChevronRight, Plus, Copy, X, Search } from 'lucide-react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { motion } from 'framer-motion';
+import { ChevronLeft, ChevronRight, ChevronDown, Plus, Copy, X, Search } from 'lucide-react';
 import { apiFetch } from '../api/client.js';
 import { useApi } from '../api/useApi.js';
 import { logEvent, namesOf } from '../api/events.js';
@@ -15,6 +15,7 @@ import { getDays, getDaySlugs, getDayInfo } from '../utils/dayConfig.js';
 import { AnatomyDiagram } from './AnatomyDiagrams.jsx';
 import { ExercisePose } from './ExercisePoses.jsx';
 import { colors } from '../colors.js';
+import { searchMatch } from '../utils/exerciseSearch.js';
 
 // Map exercise tags to anatomy diagram muscle groups.
 // Tags that don't map to a diagram group are skipped (e.g. "compound", "press").
@@ -81,11 +82,17 @@ function getAnatomyGroups(exercise) {
   return [...groups];
 }
 
+const exerciseKey = (e) => e.id || `${e.daySlug}-${e.name}`;
+
 export function ExercisesTab({ currentDay, isAdmin, initialDay, initialExercise }) {
   const [allExercises, setAllExercises] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [currentIndex, setCurrentIndex] = useState(0);
+  // The exercise on screen, by identity: a filter change keeps it while it still matches.
+  const [selectedKey, setSelectedKey] = useState(null);
   const [direction, setDirection] = useState(0);
+  const [showFullList, setShowFullList] = useState(false);
+  const [showTags, setShowTags] = useState(false);
+  const cardRef = useRef(null);
   const { fetchAllExercises } = useApi();
 
   // Filters
@@ -106,6 +113,15 @@ export function ExercisesTab({ currentDay, isAdmin, initialDay, initialExercise 
   // Add existing exercise flow
   const [showAddExisting, setShowAddExisting] = useState(false);
   const [addTargetDay, setAddTargetDay] = useState(currentDay);
+  const [newTargetDay, setNewTargetDay] = useState(currentDay);
+  // The current day arrives after the first render: until a day is picked, the add
+  // forms follow it instead of keeping the empty first value (which showed as Day 1).
+  const pickedTargetDay = useRef(false);
+  useEffect(() => {
+    if (pickedTargetDay.current || !currentDay) return;
+    setAddTargetDay(currentDay);
+    setNewTargetDay(currentDay);
+  }, [currentDay]);
   const [addSearchText, setAddSearchText] = useState('');
   const [adding, setAdding] = useState(false);
 
@@ -114,7 +130,6 @@ export function ExercisesTab({ currentDay, isAdmin, initialDay, initialExercise 
   const [newExercise, setNewExercise] = useState({
     name: '', equipment: '', notes: '', targetWeight: '', targetReps: '', targetSets: '', tags: '',
   });
-  const [newTargetDay, setNewTargetDay] = useState(currentDay);
 
   // Fetch all exercises on mount
   useEffect(() => {
@@ -154,32 +169,24 @@ export function ExercisesTab({ currentDay, isAdmin, initialDay, initialExercise 
 
     // Text search
     if (searchText.trim()) {
-      const q = searchText.toLowerCase();
-      result = result.filter(e =>
-        e.name.toLowerCase().includes(q) ||
-        (e.equipment && e.equipment.toLowerCase().includes(q)) ||
-        (e.notes && e.notes.toLowerCase().includes(q)) ||
-        (e.tags || []).some(tag => tag.toLowerCase().includes(q))
-      );
+      result = result.filter(e => searchMatch(e, searchText) !== null);
     }
 
     return result;
   }, [allExercises, enabledDays, activeTags, searchText]);
 
-  // When navigated from another tab with a specific exercise, find it after load.
+  // When navigated from another tab with a specific exercise, select it after load.
   useEffect(() => {
-    if (!loading && initialExercise && filteredExercises.length > 0) {
-      const idx = filteredExercises.findIndex(e => e.name === initialExercise);
-      if (idx >= 0) setCurrentIndex(idx);
-    }
-  }, [loading, initialExercise, filteredExercises]);
+    if (loading || !initialExercise) return;
+    const match = allExercises.find(e => e.name === initialExercise);
+    if (match) setSelectedKey(exerciseKey(match));
+  }, [loading, initialExercise, allExercises]);
 
-  // Clamp index when filter changes
-  useEffect(() => {
-    if (currentIndex >= filteredExercises.length) {
-      setCurrentIndex(Math.max(0, filteredExercises.length - 1));
-    }
-  }, [currentIndex, filteredExercises.length]);
+  // The selected exercise's place in the results; the first result when it no longer matches.
+  const foundIndex = filteredExercises.findIndex(e => exerciseKey(e) === selectedKey);
+  const currentIndex = foundIndex >= 0 ? foundIndex : 0;
+  const isNarrowed = filteredExercises.length < allExercises.length;
+  const hasFilters = Boolean(searchText.trim()) || activeTags.size > 0 || !getDaySlugs().every(slug => enabledDays[slug]);
 
   // Exercises available for "add existing" (not already on target day)
   const addableExercises = useMemo(() => {
@@ -250,14 +257,26 @@ export function ExercisesTab({ currentDay, isAdmin, initialDay, initialExercise 
   }, [showAddExisting, addSearchText, addTargetDay, addableExercises]);
 
   const navigate = useCallback((dir) => {
+    if (filteredExercises.length === 0) return;
     setDirection(dir);
-    setCurrentIndex(prev => {
-      const next = prev + dir;
-      if (next < 0) return filteredExercises.length - 1;
-      if (next >= filteredExercises.length) return 0;
-      return next;
-    });
-  }, [filteredExercises.length]);
+    const next = (currentIndex + dir + filteredExercises.length) % filteredExercises.length;
+    setSelectedKey(exerciseKey(filteredExercises[next]));
+  }, [filteredExercises, currentIndex]);
+
+  // Open a result from the list, and bring its card into view (below the list on a phone).
+  const openResult = (index) => {
+    setDirection(index > currentIndex ? 1 : -1);
+    setSelectedKey(exerciseKey(filteredExercises[index]));
+    requestAnimationFrame(() => cardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }));
+  };
+
+  const clearFilters = () => {
+    setSearchText('');
+    setActiveTags(new Set());
+    const days = {};
+    for (const slug of getDaySlugs()) days[slug] = true;
+    setEnabledDays(days);
+  };
 
   // Keyboard navigation
   useEffect(() => {
@@ -387,9 +406,6 @@ export function ExercisesTab({ currentDay, isAdmin, initialDay, initialExercise 
         <h2 className="text-5xl font-black text-cyan-400 uppercase tracking-wide">
           Exercises
         </h2>
-        <div className="text-slate-400 text-sm">
-          {filteredExercises.length} of {allExercises.length}
-        </div>
       </div>
 
       {/* ── Search bar ── */}
@@ -425,7 +441,7 @@ export function ExercisesTab({ currentDay, isAdmin, initialDay, initialExercise 
                     ...(enabled ? styles.dayPillEnabled : styles.dayPillDisabled),
                     ...(isCurrent ? { boxShadow: `0 0 0 2px ${colors.accent.green}` } : {}),
                   }}
-                  title={`Day ${day.number}: ${day.name}`}
+                  title={`Day ${day.number}: ${day.name}${isCurrent ? ' (today)' : ''}`}
                 >
                   {day.number}
                 </button>
@@ -439,15 +455,24 @@ export function ExercisesTab({ currentDay, isAdmin, initialDay, initialExercise 
         </div>
       </div>
 
-      {/* ── Tag filters ── */}
+      {/* ── Tag filters: closed by default; the selected ones stay visible ── */}
       {allTags.length > 0 && (
         <div style={styles.tagFilterWrap}>
-          {allTags.map(tag => {
+          <button
+            onClick={() => setShowTags(open => !open)}
+            aria-expanded={showTags}
+            style={styles.tagToggle}
+          >
+            Tags{activeTags.size > 0 ? ` (${activeTags.size})` : ''}
+            <ChevronDown size={12} style={{ transform: showTags ? 'rotate(180deg)' : 'none' }} />
+          </button>
+          {(showTags ? allTags : allTags.filter(tag => activeTags.has(tag))).map(tag => {
             const isActive = activeTags.has(tag);
             return (
               <button
                 key={tag}
                 onClick={() => toggleTag(tag)}
+                aria-pressed={isActive}
                 style={{
                   ...styles.tagPill,
                   ...(isActive ? styles.tagPillActive : {}),
@@ -457,40 +482,94 @@ export function ExercisesTab({ currentDay, isAdmin, initialDay, initialExercise 
               </button>
             );
           })}
-          {activeTags.size > 0 && (
-            <button
-              onClick={() => setActiveTags(new Set())}
-              style={{ ...styles.smallBtn, marginLeft: 4 }}
-            >
-              Clear tags
+          {activeTags.size > 1 && (
+            <span style={styles.tagHint}>exercises with every selected tag</span>
+          )}
+        </div>
+      )}
+
+      {/* ── Results: how many, a way back to everything, and every match by name ── */}
+      <div style={styles.resultsBar}>
+        <span style={styles.resultsCount}>
+          {isNarrowed
+            ? `${filteredExercises.length} of ${allExercises.length} exercises`
+            : `All ${allExercises.length} exercises`}
+        </span>
+        <div style={{ display: 'flex', gap: 6 }}>
+          {!isNarrowed && allExercises.length > 0 && (
+            <button onClick={() => setShowFullList(open => !open)} style={styles.smallBtn}>
+              {showFullList ? 'Hide list' : 'List them'}
             </button>
           )}
+          {hasFilters && (
+            <button onClick={clearFilters} style={styles.smallBtn}>Clear filters</button>
+          )}
+        </div>
+      </div>
+
+      {/* ── Every match, so a narrowed search shows what it found, not just one card ── */}
+      {filteredExercises.length > 0 && (isNarrowed || showFullList) && (
+        <div style={styles.resultList} aria-label="Matching exercises">
+          {filteredExercises.map((e, i) => {
+            const day = getDayInfo(e.daySlug);
+            const why = searchMatch(e, searchText);
+            const current = i === currentIndex;
+            return (
+              <button
+                key={e.id || `${e.daySlug}-${e.name}`}
+                onClick={() => openResult(i)}
+                aria-current={current ? 'true' : undefined}
+                style={{ ...styles.resultRow, ...(current ? styles.resultRowCurrent : {}) }}
+              >
+                <span style={styles.resultDay}>D{String(day?.number ?? '?').padStart(2, '0')}</span>
+                <span style={styles.resultName}>{e.name}</span>
+                {why && why !== 'name' && <span style={styles.resultWhy}>{why}</span>}
+              </button>
+            );
+          })}
         </div>
       )}
 
       {/* ── Card carousel ── */}
       {filteredExercises.length === 0 ? (
         <div className="text-center py-16 text-slate-500">
-          No exercises match current filters.
+          <p>No exercises match.</p>
+          {hasFilters && (
+            <button onClick={clearFilters} style={{ ...styles.smallBtn, marginTop: 10 }}>Clear filters</button>
+          )}
         </div>
       ) : (
-        <div style={styles.carouselWrap}>
-          {/* Nav arrows */}
-          <button
-            onClick={() => navigate(-1)}
-            style={styles.navArrow}
-            disabled={filteredExercises.length <= 1}
-          >
-            <ChevronLeft size={28} />
-          </button>
+        <div ref={cardRef} style={styles.carouselWrap}>
+          {/* Which result is showing, and stepping through them, above the card */}
+          <div style={styles.pager}>
+            <button
+              onClick={() => navigate(-1)}
+              style={styles.pagerBtn}
+              disabled={filteredExercises.length <= 1}
+              aria-label="Previous exercise"
+            >
+              <ChevronLeft size={18} />
+            </button>
+            <span style={styles.pagerPosition}>
+              {currentIndex + 1} of {filteredExercises.length}
+            </span>
+            <button
+              onClick={() => navigate(1)}
+              style={styles.pagerBtn}
+              disabled={filteredExercises.length <= 1}
+              aria-label="Next exercise"
+            >
+              <ChevronRight size={18} />
+            </button>
+          </div>
 
           <div style={styles.cardContainer}>
-            <AnimatePresence mode="wait" initial={false}>
+            {/* Only an entrance: the card on screen is always the selected exercise, even
+                if an animation is paused (a hidden tab) or interrupted. */}
               <motion.div
                 key={exercise.id || `${exercise.daySlug}-${exercise.name}`}
                 initial={{ x: direction * 80, opacity: 0 }}
                 animate={{ x: 0, opacity: 1 }}
-                exit={{ x: direction * -80, opacity: 0 }}
                 transition={{ duration: 0.2 }}
                 style={styles.card}
               >
@@ -501,9 +580,6 @@ export function ExercisesTab({ currentDay, isAdmin, initialDay, initialExercise 
                     <span style={styles.dayBadgeName}>
                       {dayConfig?.name}
                     </span>
-                  </div>
-                  <div style={styles.counter}>
-                    {currentIndex + 1} / {filteredExercises.length}
                   </div>
                 </div>
 
@@ -597,16 +673,7 @@ export function ExercisesTab({ currentDay, isAdmin, initialDay, initialExercise 
                   </div>
                 )}
               </motion.div>
-            </AnimatePresence>
           </div>
-
-          <button
-            onClick={() => navigate(1)}
-            style={styles.navArrow}
-            disabled={filteredExercises.length <= 1}
-          >
-            <ChevronRight size={28} />
-          </button>
         </div>
       )}
 
@@ -652,7 +719,7 @@ export function ExercisesTab({ currentDay, isAdmin, initialDay, initialExercise 
                     return (
                       <button
                         key={day.slug}
-                        onClick={() => setAddTargetDay(day.slug)}
+                        onClick={() => { pickedTargetDay.current = true; setAddTargetDay(day.slug); }}
                         style={{
                           ...styles.dayPill,
                           ...(day.slug === addTargetDay ? styles.dayPillEnabled : styles.dayPillDisabled),
@@ -734,7 +801,7 @@ export function ExercisesTab({ currentDay, isAdmin, initialDay, initialExercise 
                     return (
                       <button
                         key={day.slug}
-                        onClick={() => setNewTargetDay(day.slug)}
+                        onClick={() => { pickedTargetDay.current = true; setNewTargetDay(day.slug); }}
                         style={{
                           ...styles.dayPill,
                           ...(day.slug === newTargetDay ? styles.dayPillEnabled : styles.dayPillDisabled),
@@ -890,6 +957,58 @@ const styles = {
     borderColor: colors.border.subtle,
     color: colors.text.disabled,
   },
+  resultList: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))',
+    gap: 4,
+    marginBottom: 16,
+  },
+  resultRow: {
+    display: 'flex',
+    alignItems: 'baseline',
+    gap: 8,
+    minWidth: 0,
+    padding: '6px 10px',
+    borderRadius: 8,
+    border: `1px solid ${colors.border.subtle}`,
+    background: 'transparent',
+    color: colors.text.secondary,
+    fontSize: 13,
+    textAlign: 'left',
+    cursor: 'pointer',
+  },
+  resultRowCurrent: {
+    borderColor: colors.accent.cyan,
+    color: colors.text.primary,
+    backgroundColor: colors.bg.surface,
+  },
+  resultDay: {
+    fontFamily: 'var(--font-mono)',
+    fontSize: 11,
+    color: colors.text.tertiary,
+    flexShrink: 0,
+  },
+  // The name takes the room it needs; the match reason gets what is left.
+  resultName: {
+    fontWeight: 600,
+    flex: '0 1 auto',
+    minWidth: 0,
+    whiteSpace: 'nowrap',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+  },
+  resultWhy: {
+    marginLeft: 'auto',
+    fontSize: 11,
+    color: colors.text.tertiary,
+    whiteSpace: 'nowrap',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    flex: '1 1 0',
+    minWidth: 0,
+    textAlign: 'right',
+  },
+
   smallBtn: {
     background: 'transparent',
     border: `1px solid ${colors.border.subtle}`,
@@ -903,8 +1022,41 @@ const styles = {
   tagFilterWrap: {
     display: 'flex',
     flexWrap: 'wrap',
+    alignItems: 'center',
     gap: 4,
-    marginBottom: 16,
+    marginBottom: 12,
+  },
+  tagToggle: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 4,
+    padding: '3px 10px',
+    borderRadius: 12,
+    fontSize: 12,
+    fontWeight: 600,
+    background: 'transparent',
+    border: `1px solid ${colors.border.strong}`,
+    color: colors.text.secondary,
+    cursor: 'pointer',
+  },
+  tagHint: {
+    fontSize: 11,
+    color: colors.text.tertiary,
+    marginLeft: 4,
+  },
+  resultsBar: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    margin: '4px 0 8px',
+    paddingTop: 10,
+    borderTop: `1px solid ${colors.border.subtle}`,
+  },
+  resultsCount: {
+    fontSize: 13,
+    fontWeight: 600,
+    color: colors.text.secondary,
   },
   tagPill: {
     padding: '3px 10px',
@@ -918,26 +1070,39 @@ const styles = {
     transition: 'all 0.15s ease',
   },
   tagPillActive: {
-    backgroundColor: 'rgba(34, 211, 238, 0.15)',
+    backgroundColor: `${colors.accent.cyan}26`,
     borderColor: colors.accent.cyan,
     color: colors.accent.cyan,
   },
 
   // Carousel
   carouselWrap: {
-    display: 'flex',
-    alignItems: 'flex-start',
-    gap: 8,
+    scrollMarginTop: 80,
   },
-  navArrow: {
+  pager: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 12,
+    marginBottom: 8,
+  },
+  pagerBtn: {
+    display: 'grid',
+    placeItems: 'center',
+    width: 36,
+    height: 32,
     background: 'transparent',
-    border: 'none',
-    color: colors.text.tertiary,
-    cursor: 'pointer',
-    padding: 8,
-    marginTop: 120,
+    border: `1px solid ${colors.border.strong}`,
     borderRadius: 8,
-    flexShrink: 0,
+    color: colors.text.secondary,
+    cursor: 'pointer',
+  },
+  pagerPosition: {
+    fontSize: 13,
+    color: colors.text.secondary,
+    fontVariantNumeric: 'tabular-nums',
+    minWidth: 70,
+    textAlign: 'center',
   },
   cardContainer: {
     flex: 1,
@@ -968,11 +1133,6 @@ const styles = {
     fontWeight: 400,
     marginLeft: 8,
     textTransform: 'none',
-  },
-  counter: {
-    fontSize: 12,
-    color: colors.text.disabled,
-    fontFamily: 'monospace',
   },
   exerciseName: {
     fontSize: 28,

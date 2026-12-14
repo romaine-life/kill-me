@@ -526,6 +526,15 @@ function ActivityWorkspace({ view, onViewChange, isAdmin, onCreateSoreness, edit
   );
 }
 
+// What each screen is, under its title in the top bar.
+const TAB_SUBTITLES = {
+  soreness: 'activity feed',
+  exercises: 'exercise library',
+  cycle: 'training cycle',
+  log: 'log a workout',
+  admin: 'admin',
+};
+
 function TopBar({ activeTab, isMobile, showAdminTab, mobileNavOpen, onToggleMobileNav }) {
   const title = activeTab === 'soreness'
       ? 'Activity'
@@ -546,7 +555,7 @@ function TopBar({ activeTab, isMobile, showAdminTab, mobileNavOpen, onToggleMobi
         {isMobile && <BrandMark />}
         <div style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.15, minWidth: 0 }}>
           <span className="display" style={styles.topTitle}>{isMobile ? brand() : title}</span>
-          {!isMobile && <span style={styles.topSubtitle}>activity feed · public view</span>}
+          {!isMobile && <span style={styles.topSubtitle}>{TAB_SUBTITLES[activeTab] ?? ''}</span>}
         </div>
       </div>
       <div style={styles.topBarRight}>
