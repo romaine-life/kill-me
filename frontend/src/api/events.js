@@ -13,7 +13,10 @@
 //
 // Fire and forget: a lost report never disturbs the page.
 
-export const MAX_NAMES = 5;
+// A result list is logged by name, as many as fit in one log value (backend/events.js
+// VALUE_LIMIT), so "was X in what I saw?" is answered from the log alone.
+export const MAX_NAMES = 200;
+const NAMES_BUDGET = 900;
 const LABEL_LIMIT = 80;
 const TYPING_SETTLE_MS = 800;
 
@@ -33,8 +36,16 @@ export function logEvent(view, action, fields = {}) {
 
 // The first few names of a result list, for the log line: what was on screen.
 export function namesOf(items, max = MAX_NAMES, nameOf = (item) => item.name) {
-  const names = items.slice(0, max).map(nameOf);
-  return items.length > max ? `${names.join(', ')}, +${items.length - max} more` : names.join(', ');
+  const names = [];
+  let length = 0;
+  for (const item of items.slice(0, max)) {
+    const name = String(nameOf(item));
+    if (names.length && length + name.length + 2 > NAMES_BUDGET) break;
+    names.push(name);
+    length += name.length + 2;
+  }
+  const rest = items.length - names.length;
+  return rest > 0 ? `${names.join(', ')}, +${rest} more` : names.join(', ');
 }
 
 // The screen the visitor is on, from the URL: /exercises -> exercises. The root is the

@@ -158,7 +158,8 @@ export function ExercisesTab({ currentDay, isAdmin, initialDay, initialExercise 
       result = result.filter(e =>
         e.name.toLowerCase().includes(q) ||
         (e.equipment && e.equipment.toLowerCase().includes(q)) ||
-        (e.notes && e.notes.toLowerCase().includes(q))
+        (e.notes && e.notes.toLowerCase().includes(q)) ||
+        (e.tags || []).some(tag => tag.toLowerCase().includes(q))
       );
     }
 
@@ -190,7 +191,8 @@ export function ExercisesTab({ currentDay, isAdmin, initialDay, initialExercise 
       const q = addSearchText.toLowerCase();
       result = result.filter(e =>
         e.name.toLowerCase().includes(q) ||
-        (e.equipment && e.equipment.toLowerCase().includes(q))
+        (e.equipment && e.equipment.toLowerCase().includes(q)) ||
+        (e.tags || []).some(tag => tag.toLowerCase().includes(q))
       );
     }
     // Deduplicate by name (same exercise on multiple days)
