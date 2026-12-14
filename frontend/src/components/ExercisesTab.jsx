@@ -15,6 +15,7 @@ import { getDays, getDaySlugs, getDayInfo } from '../utils/dayConfig.js';
 import { AnatomyDiagram } from './AnatomyDiagrams.jsx';
 import { ExercisePose } from './ExercisePoses.jsx';
 import { colors } from '../colors.js';
+import { searchMatch } from '../utils/exerciseSearch.js';
 
 // Map exercise tags to anatomy diagram muscle groups.
 // Tags that don't map to a diagram group are skipped (e.g. "compound", "press").
@@ -154,13 +155,7 @@ export function ExercisesTab({ currentDay, isAdmin, initialDay, initialExercise 
 
     // Text search
     if (searchText.trim()) {
-      const q = searchText.toLowerCase();
-      result = result.filter(e =>
-        e.name.toLowerCase().includes(q) ||
-        (e.equipment && e.equipment.toLowerCase().includes(q)) ||
-        (e.notes && e.notes.toLowerCase().includes(q)) ||
-        (e.tags || []).some(tag => tag.toLowerCase().includes(q))
-      );
+      result = result.filter(e => searchMatch(e, searchText) !== null);
     }
 
     return result;
@@ -465,6 +460,29 @@ export function ExercisesTab({ currentDay, isAdmin, initialDay, initialExercise 
               Clear tags
             </button>
           )}
+        </div>
+      )}
+
+      {/* ── Every match, so a narrowed search shows what it found, not just one card ── */}
+      {filteredExercises.length > 0 && filteredExercises.length < allExercises.length && (
+        <div style={styles.resultList} aria-label="Matching exercises">
+          {filteredExercises.map((e, i) => {
+            const day = getDayInfo(e.daySlug);
+            const why = searchMatch(e, searchText);
+            const current = i === currentIndex;
+            return (
+              <button
+                key={e.id || `${e.daySlug}-${e.name}`}
+                onClick={() => { setDirection(i > currentIndex ? 1 : -1); setCurrentIndex(i); }}
+                aria-current={current ? 'true' : undefined}
+                style={{ ...styles.resultRow, ...(current ? styles.resultRowCurrent : {}) }}
+              >
+                <span style={styles.resultDay}>D{String(day?.number ?? '?').padStart(2, '0')}</span>
+                <span style={styles.resultName}>{e.name}</span>
+                {why && why !== 'name' && <span style={styles.resultWhy}>{why}</span>}
+              </button>
+            );
+          })}
         </div>
       )}
 
@@ -890,6 +908,58 @@ const styles = {
     borderColor: colors.border.subtle,
     color: colors.text.disabled,
   },
+  resultList: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))',
+    gap: 4,
+    marginBottom: 16,
+  },
+  resultRow: {
+    display: 'flex',
+    alignItems: 'baseline',
+    gap: 8,
+    minWidth: 0,
+    padding: '6px 10px',
+    borderRadius: 8,
+    border: `1px solid ${colors.border.subtle}`,
+    background: 'transparent',
+    color: colors.text.secondary,
+    fontSize: 13,
+    textAlign: 'left',
+    cursor: 'pointer',
+  },
+  resultRowCurrent: {
+    borderColor: colors.accent.cyan,
+    color: colors.text.primary,
+    backgroundColor: colors.bg.surface,
+  },
+  resultDay: {
+    fontFamily: 'var(--font-mono)',
+    fontSize: 11,
+    color: colors.text.tertiary,
+    flexShrink: 0,
+  },
+  // The name takes the room it needs; the match reason gets what is left.
+  resultName: {
+    fontWeight: 600,
+    flex: '0 1 auto',
+    minWidth: 0,
+    whiteSpace: 'nowrap',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+  },
+  resultWhy: {
+    marginLeft: 'auto',
+    fontSize: 11,
+    color: colors.text.tertiary,
+    whiteSpace: 'nowrap',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    flex: '1 1 0',
+    minWidth: 0,
+    textAlign: 'right',
+  },
+
   smallBtn: {
     background: 'transparent',
     border: `1px solid ${colors.border.subtle}`,
