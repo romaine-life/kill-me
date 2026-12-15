@@ -127,6 +127,7 @@ export function SorenessTab({
   initialFollowUps = null,
   onFollowUpsConsumed,
   onEditorClosed,
+  onLogged,
   onOpenWorkout,
   onOpenCardio,
   onOpenSoreness,
@@ -152,6 +153,7 @@ export function SorenessTab({
   // Records being carried on to their next day, and which of them is open.
   const [followUps, setFollowUps] = useState([]);
   const [followUpIndex, setFollowUpIndex] = useState(0);
+  const [followUpSaved, setFollowUpSaved] = useState(false);
   const editorTop = useRef(null);
   const [editDate, setEditDate] = useState(todayStr());
   const [editSource, setEditSource] = useState(null); // { id, daySlug, dayNumber, dayName, date }
@@ -354,6 +356,7 @@ export function SorenessTab({
   function startFollowUps(records) {
     setFollowUps(records);
     setFollowUpIndex(0);
+    setFollowUpSaved(false);
     beginFollowUp(records[0]);
   }
 
@@ -372,13 +375,9 @@ export function SorenessTab({
     resetPicker();
   }
 
-  // On to the next record being carried on, or done after the last.
+  // On to the next record being carried on.
   function advanceFollowUp() {
     const next = followUps[followUpIndex + 1];
-    if (!next) {
-      closeEditor();
-      return;
-    }
     setFollowUpIndex(followUpIndex + 1);
     beginFollowUp(next);
   }
@@ -447,8 +446,12 @@ export function SorenessTab({
           sourceWorkoutDate: editSource?.date || null,
         }),
       });
-      if (followUps.length > 0) {
+      if (followUpIndex < followUps.length - 1) {
+        setFollowUpSaved(true);
         advanceFollowUp();
+      } else if (!originalId && onLogged) {
+        setEditing(false);
+        onLogged();
       } else if (onEditorClosed) {
         closeEditor();
       } else {
@@ -758,8 +761,8 @@ export function SorenessTab({
               Skip this one
             </button>
           )}
-          <button onClick={closeEditor} style={styles.cancelBtn}>
-            Cancel
+          <button onClick={followUpSaved && onLogged ? onLogged : closeEditor} style={styles.cancelBtn}>
+            {followUpSaved ? 'Stop here' : 'Cancel'}
           </button>
           {originalId && (
             <button

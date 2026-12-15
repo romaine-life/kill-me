@@ -179,8 +179,7 @@ function App() {
     navigateTab('soreness');
   };
 
-  // Carry logged soreness on to the next day. Closing the editor returns to the
-  // record it was started from, which then links to the new one.
+  // Carry logged soreness on to the next day.
   const handleRecordNextDay = (entries) => {
     setSorenessReturnContext({ tab: activeTab, detailStack });
     setDetailStack([]);
@@ -241,6 +240,16 @@ function App() {
     if (returnContext?.tab && returnContext.tab !== activeTab) {
       navigateTab(returnContext.tab);
     }
+  };
+
+  // Logging soreness ends on the main Activity page wherever it was started,
+  // as logging a workout does. Backing out returns to the launch point instead.
+  const handleSorenessLogged = () => {
+    clearSorenessEditor();
+    setSorenessReturnContext(null);
+    setDetailStack([]);
+    setActivityView(DEFAULT_ACTIVITY_VIEW);
+    navigateTab('soreness');
   };
 
   const handleActivityViewChange = (view) => {
@@ -379,6 +388,7 @@ function App() {
                   initialFollowUps={sorenessFollowUps}
                   onFollowUpsConsumed={() => setSorenessFollowUps(null)}
                   onEditorClosed={handleSorenessEditorClosed}
+                  onLogged={handleSorenessLogged}
                   onOpenWorkout={(workout) => handleOpenRecord('workout', workout)}
                   onOpenCardio={(session) => handleOpenRecord('cardio', session)}
                   onOpenSoreness={(entry) => handleOpenRecord('soreness', entry)}
