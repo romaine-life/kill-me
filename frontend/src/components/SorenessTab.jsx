@@ -131,6 +131,9 @@ export function SorenessTab({
   // opposed to starting a new entry. Re-attributing an entry must not throw away
   // the muscles and date already filled in.
   const [changingSource, setChangingSource] = useState(false);
+  // True when the muscle editor was opened by picking a workout in the Add
+  // soreness picker, so Back returns to that picker instead of leaving.
+  const [fromPicker, setFromPicker] = useState(false);
   const [editDate, setEditDate] = useState(todayStr());
   const [editSource, setEditSource] = useState(null); // { id, daySlug, dayNumber, dayName, date }
   const [originalId, setOriginalId] = useState(null); // pre-edit doc id, for moves
@@ -232,10 +235,12 @@ export function SorenessTab({
     return () => clearTimeout(timer);
   }, [searchQuery, searchResults, showAllGroups, editSource]);
 
-  // The global Add action opens the workout browser. Choosing a workout is
-  // navigation to its detail page, never an implicit create or edit command.
+  // The global Add action opens the workout picker. Choosing a workout there
+  // goes straight to a new soreness record for it: the visitor already said
+  // "add soreness", so a detail page in between would ask the same thing twice.
   function startNew() {
     setChangingSource(false);
+    setFromPicker(false);
     setEditorStep('source');
     setEditing(true);
     resetPicker();
@@ -282,7 +287,7 @@ export function SorenessTab({
   // Only the explicit Add soreness command on a workout detail page reaches
   // this function. It creates a distinct record for today, seeded with the
   // latest muscles and intensity logged against that same workout.
-  function beginCreateForWorkout(workout = null) {
+  function beginCreateForWorkout(workout = null, { viaPicker = false } = {}) {
     const source = workout ? toSource(workout) : null;
     const previous = source ? lastEntryForWorkout(source.id) : null;
     setEditDate(todayStr());
@@ -292,6 +297,7 @@ export function SorenessTab({
     setEditMuscles((previous?.muscles || []).map((muscle) => ({ ...muscle })));
     setShowAllGroups(!source);
     setChangingSource(false);
+    setFromPicker(viaPicker);
     setEditorStep('muscles');
     setEditing(true);
     resetPicker();
@@ -323,6 +329,7 @@ export function SorenessTab({
     );
     setShowAllGroups(!entry.sourceWorkoutId);
     setOriginalId(entry.id || sorenessDocId(entry.date, entry.sourceWorkoutId));
+    setFromPicker(false);
     setEditLevel(entryLevel(entry));
     setEditMuscles(entry.muscles.map((m) => ({ ...m })));
     setEditorStep('muscles');
@@ -440,12 +447,12 @@ export function SorenessTab({
           >
             <ChevronLeft size={13} style={{ verticalAlign: -2 }} /> Back
           </button>
-          <h2 style={styles.heading}>{changingSource ? 'Change originating workout' : 'Workouts'}</h2>
+          <h2 style={styles.heading}>{changingSource ? 'Change originating workout' : 'Add soreness'}</h2>
         </div>
         <p style={{ color: colors.text.tertiary, fontSize: 12, margin: '0 0 18px 0' }}>
           {changingSource
             ? 'Choose a different workout. The rest of the soreness record stays intact.'
-            : 'Select a workout to view it and its associated soreness records.'}
+            : 'Which workout is the soreness from?'}
         </p>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 460, overflowY: 'auto' }}>
@@ -458,7 +465,7 @@ export function SorenessTab({
             return (
               <button
                 key={w.id}
-                onClick={() => changingSource ? changeEntrySource(toSource(w)) : showWorkout(w)}
+                onClick={() => changingSource ? changeEntrySource(toSource(w)) : beginCreateForWorkout(w, { viaPicker: true })}
                 style={styles.sourceOption}
               >
                 <span style={{ ...styles.dayChip, borderColor: dayColor(w.daySlug) }}>
@@ -474,14 +481,14 @@ export function SorenessTab({
                     {logged > 0 && ` · ${logged} soreness log${logged === 1 ? '' : 's'}`}
                   </span>
                 </span>
-                <span style={styles.sourceAction}>{changingSource ? 'Select workout' : 'View workout'} →</span>
+                <span style={styles.sourceAction}>{changingSource ? 'Select workout' : 'Log soreness'} →</span>
               </button>
             );
           })}
         </div>
 
         <button
-          onClick={() => changingSource ? changeEntrySource(null) : beginCreateForWorkout(null)}
+          onClick={() => changingSource ? changeEntrySource(null) : beginCreateForWorkout(null, { viaPicker: true })}
           style={{ ...styles.sourceOption, marginTop: 12, borderStyle: 'dashed' }}
         >
           <span style={{ fontSize: 13, color: colors.text.secondary }}>
@@ -510,7 +517,10 @@ export function SorenessTab({
     return (
       <div style={{ maxWidth: 960 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 4 }}>
-          <button onClick={closeEditor} style={styles.backBtn}>
+          <button
+            onClick={() => (fromPicker && !isEditingEntry ? setEditorStep('source') : closeEditor())}
+            style={styles.backBtn}
+          >
             <ChevronLeft size={13} style={{ verticalAlign: -2 }} /> Back
           </button>
           <h2 style={styles.heading}>{isEditingEntry ? 'Edit soreness' : 'Add soreness'}</h2>
