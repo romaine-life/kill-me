@@ -4,9 +4,10 @@ import { useApi } from '../api/useApi.js';
 import { colors } from '../colors';
 import { cardioColor, cardioName } from '../utils/cardioConfig';
 import { isSteadySession } from '../utils/cardioTemplates.js';
-import { formatTime12h } from '../utils/dateUtils';
+import { formatTime12h, todayLocal } from '../utils/dateUtils';
 import { describeLoggedDay, getDayInfo } from '../utils/dayConfig';
 import { dayColor, pad2 } from '../utils/dayDesign';
+import { findFollowUp, nextDate, pendingFollowUps } from '../utils/sorenessFollowUp';
 
 function formatDate(dateStr) {
   if (!dateStr) return 'Date not recorded';
@@ -63,6 +64,7 @@ export function ActivityRecordDetail({
   onEdit,
   onOpenRecord,
   onAddSoreness,
+  onRecordNextDay,
 }) {
   const { fetchWorkouts, fetchCardioSessions, fetchSoreness } = useApi();
   const fetchers = useRef({ fetchWorkouts, fetchCardioSessions, fetchSoreness });
@@ -113,6 +115,8 @@ export function ActivityRecordDetail({
     if (kind === 'soreness') {
       return {
         sourceWorkout: related.workouts.find((workout) => workout.id === record.sourceWorkoutId) || null,
+        followUp: findFollowUp(record, related.soreness),
+        pending: pendingFollowUps(record, related.soreness),
       };
     }
     return {};
@@ -148,6 +152,9 @@ export function ActivityRecordDetail({
         <SorenessDetail
           entry={record}
           sourceWorkout={context.sourceWorkout}
+          followUp={context.followUp}
+          pending={context.pending}
+          onRecordNextDay={onRecordNextDay}
           isAdmin={isAdmin}
           loading={loading}
           onEdit={() => onEdit?.('soreness', record)}
@@ -342,7 +349,33 @@ function CardioDetail({ session, isAdmin, onEdit }) {
   );
 }
 
-function SorenessDetail({ entry, sourceWorkout, isAdmin, loading, onEdit, onOpenRecord }) {
+// Carry this soreness on to the next day, or open the record that already does.
+// With several records on the same day, the second button steps through them all.
+function NextDayActions({ entry, followUp, pending, onRecordNextDay, onOpenRecord }) {
+  const tooEarly = nextDate(entry.date) > todayLocal();
+  return (
+    <>
+      {followUp ? (
+        <button onClick={() => onOpenRecord?.('soreness', followUp)} style={styles.primaryAction}>View next day →</button>
+      ) : (
+        <button
+          onClick={() => onRecordNextDay?.([entry])}
+          disabled={tooEarly}
+          style={{ ...styles.primaryAction, ...(tooEarly ? styles.disabledAction : {}) }}
+        >
+          {tooEarly ? 'Record next day (from tomorrow)' : 'Record next day'}
+        </button>
+      )}
+      {!tooEarly && pending.length > (followUp ? 0 : 1) && (
+        <button onClick={() => onRecordNextDay?.(pending)} style={styles.secondaryAction}>
+          {followUp ? `Record next day for the other ${pending.length}` : `Record next day for all ${pending.length}`}
+        </button>
+      )}
+    </>
+  );
+}
+
+function SorenessDetail({ entry, sourceWorkout, followUp, pending, isAdmin, loading, onEdit, onOpenRecord, onRecordNextDay }) {
   const level = entryLevel(entry);
   const muscles = entry.muscles || [];
   const accent = levelColor(level);
@@ -359,7 +392,18 @@ function SorenessDetail({ entry, sourceWorkout, isAdmin, loading, onEdit, onOpen
         accent={accent}
         icon={Activity}
         actions={isAdmin && (
-          <button onClick={onEdit} style={styles.secondaryAction}><Wrench size={13} /> Edit soreness</button>
+          <>
+            {!loading && (
+              <NextDayActions
+                entry={entry}
+                followUp={followUp}
+                pending={pending}
+                onRecordNextDay={onRecordNextDay}
+                onOpenRecord={onOpenRecord}
+              />
+            )}
+            <button onClick={onEdit} style={styles.secondaryAction}><Wrench size={13} /> Edit soreness</button>
+          </>
         )}
       />
 
@@ -453,6 +497,7 @@ const styles = {
     border: '1px solid var(--border-subtle)', background: 'transparent', color: 'var(--fg-body)',
     fontFamily: 'var(--font-primary)', fontSize: 12, fontWeight: 650, cursor: 'pointer', whiteSpace: 'nowrap',
   },
+  disabledAction: { opacity: 0.5, cursor: 'default' },
   section: { marginTop: 22 },
   sectionHeadingRow: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 },
   sectionHeading: { margin: '0 0 10px', color: 'var(--fg-secondary)', fontFamily: 'var(--font-primary)', fontSize: 13, fontWeight: 750, letterSpacing: '0.02em' },

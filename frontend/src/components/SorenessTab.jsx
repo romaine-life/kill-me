@@ -24,6 +24,7 @@ import { todayLocal } from '../utils/dateUtils';
 import { getDayInfo, describeLoggedDay } from '../utils/dayConfig';
 import { dayColor, pad2, sorenessTierColor } from '../utils/dayDesign';
 import { buildRecoveryCurves, daysBetween, groupsForDay, sorenessDocId } from '../utils/sorenessLink';
+import { nextDate } from '../utils/sorenessFollowUp';
 import { AnatomyDiagram } from './AnatomyDiagrams';
 import { SorenessLanes } from './SorenessLanes';
 import { colors } from '../colors';
@@ -91,6 +92,18 @@ function toSource(workout) {
   };
 }
 
+// The originating workout as a saved record names it, or null when it names none.
+function sourceOfEntry(entry) {
+  if (!entry.sourceWorkoutId) return null;
+  return {
+    id: entry.sourceWorkoutId,
+    daySlug: entry.sourceWorkoutDaySlug,
+    dayNumber: entry.sourceWorkoutDay,
+    dayName: getDayInfo(entry.sourceWorkoutDaySlug)?.name || `Day ${entry.sourceWorkoutDay}`,
+    date: entry.sourceWorkoutDate,
+  };
+}
+
 function useIsMobile(breakpoint = 640) {
   const [mobile, setMobile] = useState(() => window.innerWidth < breakpoint);
   useEffect(() => {
@@ -111,6 +124,8 @@ export function SorenessTab({
   onSourceConsumed,
   initialEditEntry = null,
   onEditConsumed,
+  initialFollowUps = null,
+  onFollowUpsConsumed,
   onEditorClosed,
   onOpenWorkout,
   onOpenCardio,
@@ -134,6 +149,10 @@ export function SorenessTab({
   // True when the muscle editor was opened by picking a workout in the Add
   // soreness picker, so Back returns to that picker instead of leaving.
   const [fromPicker, setFromPicker] = useState(false);
+  // Records being carried on to their next day, and which of them is open.
+  const [followUps, setFollowUps] = useState([]);
+  const [followUpIndex, setFollowUpIndex] = useState(0);
+  const editorTop = useRef(null);
   const [editDate, setEditDate] = useState(todayStr());
   const [editSource, setEditSource] = useState(null); // { id, daySlug, dayNumber, dayName, date }
   const [originalId, setOriginalId] = useState(null); // pre-edit doc id, for moves
@@ -208,6 +227,23 @@ export function SorenessTab({
     startEditCallback.current(initialEditEntry);
     editConsumedCallback.current?.();
   }, [initialEditEntry]);
+
+  const consumedFollowUps = useRef(null);
+  const followUpsConsumedCallback = useRef(onFollowUpsConsumed);
+  const startFollowUpsCallback = useRef(startFollowUps);
+  followUpsConsumedCallback.current = onFollowUpsConsumed;
+  startFollowUpsCallback.current = startFollowUps;
+  useEffect(() => {
+    if (!initialFollowUps?.length || consumedFollowUps.current === initialFollowUps) return;
+    consumedFollowUps.current = initialFollowUps;
+    startFollowUpsCallback.current(initialFollowUps);
+    followUpsConsumedCallback.current?.();
+  }, [initialFollowUps]);
+
+  // Several follow-ups share one editor: bring each new one in from its top.
+  useEffect(() => {
+    if (followUpIndex > 0) editorTop.current?.scrollIntoView({ block: 'center' });
+  }, [followUpIndex]);
 
   // Search results, restricted to the source day's groups unless overridden
   const visibleGroups = useMemo(() => {
@@ -313,20 +349,44 @@ export function SorenessTab({
     resetPicker();
   }
 
+  // Carry records on to their next day: a new record each, the same soreness one
+  // day later, opened one after the other.
+  function startFollowUps(records) {
+    setFollowUps(records);
+    setFollowUpIndex(0);
+    beginFollowUp(records[0]);
+  }
+
+  function beginFollowUp(entry) {
+    setEditDate(nextDate(entry.date));
+    setEditSource(sourceOfEntry(entry));
+    setOriginalId(null);
+    setEditLevel(entryLevel(entry));
+    setEditMuscles((entry.muscles || []).map((muscle) => ({ ...muscle })));
+    setShowAllGroups(!entry.sourceWorkoutId);
+    setChangingSource(false);
+    setFromPicker(false);
+    setError(null);
+    setEditorStep('muscles');
+    setEditing(true);
+    resetPicker();
+  }
+
+  // On to the next record being carried on, or done after the last.
+  function advanceFollowUp() {
+    const next = followUps[followUpIndex + 1];
+    if (!next) {
+      closeEditor();
+      return;
+    }
+    setFollowUpIndex(followUpIndex + 1);
+    beginFollowUp(next);
+  }
+
   // Edit an existing entry.
   function startEdit(entry) {
     setEditDate(entry.date);
-    setEditSource(
-      entry.sourceWorkoutId
-        ? {
-            id: entry.sourceWorkoutId,
-            daySlug: entry.sourceWorkoutDaySlug,
-            dayNumber: entry.sourceWorkoutDay,
-            dayName: getDayInfo(entry.sourceWorkoutDaySlug)?.name || `Day ${entry.sourceWorkoutDay}`,
-            date: entry.sourceWorkoutDate,
-          }
-        : null,
-    );
+    setEditSource(sourceOfEntry(entry));
     setShowAllGroups(!entry.sourceWorkoutId);
     setOriginalId(entry.id || sorenessDocId(entry.date, entry.sourceWorkoutId));
     setFromPicker(false);
@@ -387,7 +447,9 @@ export function SorenessTab({
           sourceWorkoutDate: editSource?.date || null,
         }),
       });
-      if (onEditorClosed) {
+      if (followUps.length > 0) {
+        advanceFollowUp();
+      } else if (onEditorClosed) {
         closeEditor();
       } else {
         setEditing(false);
@@ -507,6 +569,7 @@ export function SorenessTab({
     const offset = editSource?.date ? daysBetween(editSource.date, editDate) : null;
     const filtered = !showAllGroups && editSource;
     const isEditingEntry = Boolean(originalId);
+    const moreFollowUps = followUpIndex < followUps.length - 1;
     const canSave = editLevel != null;
     const saveSummary = editLevel == null
       ? 'Choose an overall intensity'
@@ -516,7 +579,7 @@ export function SorenessTab({
 
     return (
       <div style={{ maxWidth: 960 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 4 }}>
+        <div ref={editorTop} style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 4 }}>
           <button
             onClick={() => (fromPicker && !isEditingEntry ? setEditorStep('source') : closeEditor())}
             style={styles.backBtn}
@@ -527,6 +590,7 @@ export function SorenessTab({
         </div>
         <p style={{ color: colors.text.tertiary, fontSize: 12, margin: '0 0 14px 0' }}>
           {isEditingEntry ? `Editing ${formatDate(editDate)}` : `New entry for ${formatDate(editDate)}`}
+          {followUps.length > 1 && ` · ${followUpIndex + 1} of ${followUps.length}`}
         </p>
 
         {/* Originating workout */}
@@ -572,7 +636,7 @@ export function SorenessTab({
 
         <div style={styles.fieldLabel}>Overall intensity</div>
         <div style={{ marginBottom: 20 }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(10, minmax(32px, 1fr))', gap: 6, maxWidth: 560 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(10, minmax(0, 1fr))', gap: isMobile ? 4 : 6, maxWidth: 560 }}>
             {Array.from({ length: 10 }, (_, i) => i + 1).map((level) => (
               <button
                 key={level}
@@ -584,7 +648,7 @@ export function SorenessTab({
                   ...(editLevel === level ? {
                     color: colors.bg.base,
                     background: getLevelColor(level),
-                    borderColor: getLevelColor(level),
+                    border: `1px solid ${getLevelColor(level)}`,
                   } : {}),
                 }}
               >
@@ -687,8 +751,13 @@ export function SorenessTab({
             disabled={saving || !canSave}
             style={{ ...styles.saveBtn, ...(!canSave ? styles.disabledBtn : {}) }}
           >
-            {saving ? 'Saving...' : isEditingEntry ? 'Save changes' : 'Create soreness'}
+            {saving ? 'Saving...' : isEditingEntry ? 'Save changes' : moreFollowUps ? 'Create and go to next' : 'Create soreness'}
           </button>
+          {moreFollowUps && (
+            <button onClick={advanceFollowUp} disabled={saving} style={styles.cancelBtn}>
+              Skip this one
+            </button>
+          )}
           <button onClick={closeEditor} style={styles.cancelBtn}>
             Cancel
           </button>

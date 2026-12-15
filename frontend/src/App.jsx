@@ -76,6 +76,8 @@ function App() {
   // so the editor opens already attributed to it. Cleared once consumed.
   const [sorenessSource, setSorenessSource] = useState(null);
   const [sorenessEditEntry, setSorenessEditEntry] = useState(null);
+  // Records to carry on to their next day, one after the other.
+  const [sorenessFollowUps, setSorenessFollowUps] = useState(null);
   const [isMobile, setIsMobile] = useState(() => window.innerWidth < 760);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [activityView, setActivityView] = useState(DEFAULT_ACTIVITY_VIEW);
@@ -177,6 +179,19 @@ function App() {
     navigateTab('soreness');
   };
 
+  // Carry logged soreness on to the next day. Closing the editor returns to the
+  // record it was started from, which then links to the new one.
+  const handleRecordNextDay = (entries) => {
+    setSorenessReturnContext({ tab: activeTab, detailStack });
+    setDetailStack([]);
+    setSorenessCreateRequested(false);
+    setSorenessSource(null);
+    setSorenessEditEntry(null);
+    setSorenessFollowUps(entries);
+    setSorenessEditorOpen(true);
+    navigateTab('soreness');
+  };
+
   const handleEditCardio = (session) => {
     if (session === null) {
       setLogViewCardio(null);
@@ -215,6 +230,7 @@ function App() {
     setSorenessCreateRequested(false);
     setSorenessSource(null);
     setSorenessEditEntry(null);
+    setSorenessFollowUps(null);
   };
 
   const handleSorenessEditorClosed = () => {
@@ -330,6 +346,7 @@ function App() {
               onEdit={handleEditRecord}
               onOpenRecord={handleOpenRecord}
               onAddSoreness={handleLogSoreness}
+              onRecordNextDay={handleRecordNextDay}
             />
           ) : (
             <>
@@ -359,6 +376,8 @@ function App() {
                   onSourceConsumed={() => setSorenessSource(null)}
                   initialEditEntry={sorenessEditEntry}
                   onEditConsumed={() => setSorenessEditEntry(null)}
+                  initialFollowUps={sorenessFollowUps}
+                  onFollowUpsConsumed={() => setSorenessFollowUps(null)}
                   onEditorClosed={handleSorenessEditorClosed}
                   onOpenWorkout={(workout) => handleOpenRecord('workout', workout)}
                   onOpenCardio={(session) => handleOpenRecord('cardio', session)}
