@@ -751,6 +751,7 @@ export function ExercisesTab({ currentDay, isAdmin, initialDay, initialExercise 
                     );
                   })}
                 </div>
+                <SelectedDayCaption daySlug={addTargetDay} />
               </div>
 
               {/* Search */}
@@ -833,6 +834,7 @@ export function ExercisesTab({ currentDay, isAdmin, initialDay, initialExercise 
                     );
                   })}
                 </div>
+                <SelectedDayCaption daySlug={newTargetDay} />
               </div>
 
               <input
@@ -934,6 +936,19 @@ export function ExercisesTab({ currentDay, isAdmin, initialDay, initialExercise 
 // Styles
 // ---------------------------------------------------------------------------
 
+// The day pills show only a number; this names the picked day and says what it is for,
+// so choosing a day for an exercise needs no hover tooltip and no trip to the Cycle tab.
+function SelectedDayCaption({ daySlug }) {
+  const day = getDayInfo(daySlug);
+  if (!day) return null;
+  return (
+    <div style={styles.dayCaption}>
+      <span style={styles.dayCaptionName}>Day {day.number} · {day.name}</span>
+      {day.focus && <span style={styles.dayCaptionFocus}>{day.focus}</span>}
+    </div>
+  );
+}
+
 const styles = {
   searchRow: {
     display: 'flex',
@@ -975,6 +990,21 @@ const styles = {
     display: 'flex',
     gap: 4,
     flexWrap: 'wrap',
+  },
+  dayCaption: {
+    marginTop: 8,
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 2,
+  },
+  dayCaptionName: {
+    fontSize: 13,
+    fontWeight: 600,
+    color: colors.accent.cyan,
+  },
+  dayCaptionFocus: {
+    fontSize: 12,
+    color: colors.text.secondary,
   },
   dayPill: {
     width: 34,
