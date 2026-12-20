@@ -7,29 +7,28 @@ agonizing set of leg extensions under hypnotherapy coaching.
 
 ## Container Build Verification
 
-Agent pods are not expected to have Docker. Do not report missing local Docker
-as a blocker. Run available repo checks first (`pull-request check` runs the suites' local
-checks), then use PR CI as the container build gate: the web-app suite builds the image
-and runs its `--self-test` on a PR. Only a merge to main publishes an image.
+nelsonpc has no Docker. Do not report missing local Docker as a blocker. While CI is off
+(kb `ci-off-while-bootstrapping-anvil`) no suite builds the image: the release by hand below
+builds it in a throwaway WSL distro and runs its `--self-test`.
 
 ## Done means live
 
 This is one of Nelson's personal repos: finishing a change here means it is running on
-workout.romaine.life, not that it is committed. Never ask whether to commit, push, open a
-PR, merge or release (kb `personal-repo-work-includes-merge-release`,
-`merged-to-main-is-released-2`). Once the change works and its tests pass:
+workout.romaine.life, not that it is committed. Never ask whether to commit, push, merge or
+release (kb `personal-repo-work-includes-merge-release`, `merged-to-main-is-released-2`).
+While CI is off, there are no PRs and no release runs: the session lands and releases the
+change itself, by hand. Once the change works:
 
-1. `pull-request check` in the worktree; fix any failure before pushing.
-2. Push the branch and open the PR on Forgejo with `pull-request create romaine-life/kill-me`,
-   its description linking the session's work package
-   (`https://openproject.home.romaine.life/wp/<ID>`). anvil lands it once CI passes.
-3. Follow it yourself in a background watcher (`pull-request watch`) to merged, then to the
-   release's pin PR merged and that release showing at `/api/version`. Wait for the
-   release your PR's own release run published (`pull-request times <PR>` names it, e.g.
-   `published v1.5.10`), not for any newer version: a PR ahead of yours in anvil releases
-   first. Nothing else follows it for you (kb `hub-outside-at-claude`).
+1. Run the backend's and frontend's tests and lint (Development, below); fix any failure.
+2. Land it straight on main: rebase on origin/main, `git push origin HEAD:main`.
+3. Release it by hand as kb `web-app-release-by-hand-ci-off` says, step for step
+   (`genesis kb show web-app-release-by-hand-ci-off`): Azure through `genesis azure request
+   --no-wait ...`, then `genesis azure wait <id>` and `genesis azure login`; the build's npm
+   token through `genesis bao token forgejo-packages -- <the build command>`, which hands it to
+   that command alone as `FORGEJO_PACKAGES_TOKEN` (never printed or written).
+4. Check the release you made is what `/api/version` shows, and the change itself live.
 
-Before any commit, push or PR, also read the rest of the home PR rules: `kb search pull request`.
+genesis is on PATH at `D:\Programs\genesis`; the kb is `genesis kb search <words>`.
 
 ## The 17-Day Synergy System
 

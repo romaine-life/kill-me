@@ -4,7 +4,6 @@ Read `CLAUDE.md` for the project architecture and domain notes.
 
 ## Container Build Verification
 
-Agent pods are not expected to have Docker. Do not report missing local Docker
-as a blocker. Run available repo checks first (`pull-request check` runs the suites' local
-checks), then use PR CI as the container build gate: the web-app suite builds the image
-and runs its `--self-test` on a PR. Only a merge to main publishes an image.
+nelsonpc has no Docker. Do not report missing local Docker as a blocker. While CI is off
+(kb `ci-off-while-bootstrapping-anvil`) no suite builds the image: CLAUDE.md's "Done means
+live" says how a change is landed and released by hand.
