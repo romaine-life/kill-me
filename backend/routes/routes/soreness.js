@@ -5,8 +5,8 @@ import { randomUUID } from 'node:crypto';
 /**
  * Soreness journal routes.
  *
- * A soreness entry is anchored to an *originating workout* rather than to a
- * date alone: you log soreness repeatedly against the same workout as it
+ * A soreness entry is anchored to an *originating workout* (or massage, see
+ * `sourceKind`) rather than to a date alone: you log soreness repeatedly against the same workout as it
  * decays (squat on the 19th → level 7 on the 20th, 5 on the 21st, 2 on the
  * 22nd), and a single date can hold several entries when two workouts'
  * soreness overlap.
@@ -33,11 +33,18 @@ export function sorenessDocId(date, sourceWorkoutId) {
   return sourceWorkoutId ? `soreness-${date}-${sourceWorkoutId}` : `soreness-${date}`;
 }
 
-function parseSorenessBody(body) {
+// What a soreness record's source can be. The source fields keep their
+// `sourceWorkout*` names for every kind: `sourceWorkoutId` and
+// `sourceWorkoutDate` are the source record's id and date, and the day fields
+// stay null for a massage, which belongs to no cycle day.
+export const SORENESS_SOURCE_KINDS = ['workout', 'massage'];
+
+export function parseSorenessBody(body) {
   const {
     date,
     level,
     muscles,
+    sourceKind = null,
     sourceWorkoutId = null,
     sourceWorkoutDaySlug = null,
     sourceWorkoutDay = null,
@@ -57,6 +64,11 @@ function parseSorenessBody(body) {
   if (sourceWorkoutId && !sourceWorkoutDate) {
     return { error: 'sourceWorkoutDate is required when sourceWorkoutId is set' };
   }
+  if (sourceKind != null && !SORENESS_SOURCE_KINDS.includes(sourceKind)) {
+    return { error: `sourceKind must be one of: ${SORENESS_SOURCE_KINDS.join(', ')}` };
+  }
+  // Records written before massages existed carry no kind; a source then is a workout.
+  const kind = sourceWorkoutId ? (sourceKind || 'workout') : null;
   if (sourceWorkoutDate && sourceWorkoutDate > date) {
     return { error: 'Soreness cannot predate the workout that caused it' };
   }
@@ -66,9 +78,10 @@ function parseSorenessBody(body) {
       date,
       level,
       muscles: muscles.map(({ group, muscle = null }) => ({ group, muscle, level })),
+      sourceKind: kind,
       sourceWorkoutId,
-      sourceWorkoutDaySlug,
-      sourceWorkoutDay,
+      sourceWorkoutDaySlug: kind === 'massage' ? null : sourceWorkoutDaySlug,
+      sourceWorkoutDay: kind === 'massage' ? null : sourceWorkoutDay,
       sourceWorkoutDate,
     },
   };

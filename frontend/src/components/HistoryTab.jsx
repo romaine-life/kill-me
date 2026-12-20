@@ -16,16 +16,18 @@ import { motion } from 'framer-motion';
 import { getDays } from '../utils/dayConfig';
 import { dayColor } from '../utils/dayDesign';
 import { CARDIO_CONFIG, cardioColor } from '../utils/cardioConfig';
+import { MASSAGE_COLOR, massageName } from '../utils/massageConfig';
 import { useApi } from '../api/useApi.js';
 import { dateToLocal } from '../utils/dateUtils';
 
 const SORENESS_COLOR = '#f97316'; // orange-500
 
-export function HistoryTab({ onDayClick, onWorkoutClick, onCardioClick, onSorenessClick }) {
+export function HistoryTab({ onDayClick, onWorkoutClick, onCardioClick, onMassageClick, onSorenessClick }) {
   const [calendarPeriod, setCalendarPeriod] = useState('month'); // 'week', 'month', or 'year'
   const [workouts, setWorkouts] = useState([]);
   const [cardioSessions, setCardioSessions] = useState([]);
   const [sorenessEntries, setSorenessEntries] = useState([]);
+  const [massages, setMassages] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selectedMonth, setSelectedMonth] = useState(new Date());
   // Filter state: tracks which workout types and cardio types are enabled, keyed by
@@ -34,29 +36,32 @@ export function HistoryTab({ onDayClick, onWorkoutClick, onCardioClick, onSorene
     ...Object.fromEntries(getDays().map(day => [day.slug, true])),
     treadmill: true,
     bike: true,
+    massage: true,
     soreness: true,
   });
   // Hover state: tracks which workout type is currently being hovered
   const [hoveredWorkoutType, setHoveredWorkoutType] = useState(null);
-  const { fetchWorkouts: fetchWorkoutsFromSource, fetchCardioSessions, fetchSoreness } = useApi();
+  const { fetchWorkouts: fetchWorkoutsFromSource, fetchCardioSessions, fetchSoreness, fetchMassageSessions } = useApi();
 
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [workoutData, cardioData, sorenessData] = await Promise.all([
+      const [workoutData, cardioData, sorenessData, massageData] = await Promise.all([
         fetchWorkoutsFromSource(),
         fetchCardioSessions(),
         fetchSoreness(),
+        fetchMassageSessions(),
       ]);
       setWorkouts(workoutData.workouts || []);
       setCardioSessions(cardioData.sessions || []);
       setSorenessEntries(sorenessData.entries || []);
+      setMassages(massageData.sessions || []);
     } catch (error) {
       console.error('Error fetching history:', error);
     } finally {
       setLoading(false);
     }
-  }, [fetchWorkoutsFromSource, fetchCardioSessions, fetchSoreness]);
+  }, [fetchWorkoutsFromSource, fetchCardioSessions, fetchSoreness, fetchMassageSessions]);
 
   useEffect(() => {
     loadData();
@@ -88,6 +93,13 @@ export function HistoryTab({ onDayClick, onWorkoutClick, onCardioClick, onSorene
     );
   };
 
+  const getMassagesForDate = (date) => {
+    const dateString = dateToLocal(date);
+    return massages.filter(m =>
+      m.date === dateString && enabledWorkoutTypes.massage
+    );
+  };
+
   const getSorenessForDate = (date) => {
     const dateString = dateToLocal(date);
     return sorenessEntries.filter(e =>
@@ -99,8 +111,9 @@ export function HistoryTab({ onDayClick, onWorkoutClick, onCardioClick, onSorene
   const getItemsForDate = (date) => {
     const w = getWorkoutsForDate(date).map(item => ({ ...item, _kind: 'workout' }));
     const c = getCardioForDate(date).map(item => ({ ...item, _kind: 'cardio' }));
+    const m = getMassagesForDate(date).map(item => ({ ...item, _kind: 'massage' }));
     const s = getSorenessForDate(date).map(item => ({ ...item, _kind: 'soreness' }));
-    return [...w, ...c, ...s];
+    return [...w, ...c, ...m, ...s];
   };
 
   const changeMonth = (direction) => {
@@ -137,7 +150,7 @@ export function HistoryTab({ onDayClick, onWorkoutClick, onCardioClick, onSorene
     // Always allow navigating forward up to the current date
     if (endOfCurrentPeriod < new Date()) return true;
 
-    const allItems = [...workouts, ...cardioSessions, ...sorenessEntries];
+    const allItems = [...workouts, ...cardioSessions, ...massages, ...sorenessEntries];
     return allItems.some(w => {
       const itemDate = new Date(w.date);
       return itemDate > endOfCurrentPeriod;
@@ -155,7 +168,7 @@ export function HistoryTab({ onDayClick, onWorkoutClick, onCardioClick, onSorene
       startOfCurrentPeriod.setDate(1);
     }
 
-    const allItems = [...workouts, ...cardioSessions, ...sorenessEntries];
+    const allItems = [...workouts, ...cardioSessions, ...massages, ...sorenessEntries];
     return allItems.some(w => {
       const itemDate = new Date(w.date);
       return itemDate < startOfCurrentPeriod;
@@ -168,6 +181,9 @@ export function HistoryTab({ onDayClick, onWorkoutClick, onCardioClick, onSorene
     if (item._kind === 'cardio') {
       return { backgroundColor: cardioColor(item.activity) };
     }
+    if (item._kind === 'massage') {
+      return { backgroundColor: MASSAGE_COLOR };
+    }
     if (item._kind === 'soreness') {
       return { backgroundColor: SORENESS_COLOR };
     }
@@ -176,6 +192,7 @@ export function HistoryTab({ onDayClick, onWorkoutClick, onCardioClick, onSorene
 
   const getItemFilterKey = (item) => {
     if (item._kind === 'cardio') return item.activity;
+    if (item._kind === 'massage') return 'massage';
     if (item._kind === 'soreness') return 'soreness';
     return item.daySlug;
   };
@@ -187,10 +204,15 @@ export function HistoryTab({ onDayClick, onWorkoutClick, onCardioClick, onSorene
     }
     if (item._kind === 'soreness') {
       const muscleNames = item.muscles.map(m => m.muscle || m.group).join(', ');
-      const source = item.sourceWorkoutDay != null
-        ? ` (from Day ${item.sourceWorkoutDay})`
-        : '';
+      const source = item.sourceKind === 'massage'
+        ? ' (from a massage)'
+        : item.sourceWorkoutDay != null
+          ? ` (from Day ${item.sourceWorkoutDay})`
+          : '';
       return `Soreness${source}: ${muscleNames}`;
+    }
+    if (item._kind === 'massage') {
+      return `${massageName(item)}${item.durationMinutes ? ` — ${item.durationMinutes} min` : ''}`;
     }
     return `Day ${item.dayNumber}: ${item.dayName}`;
   };
@@ -198,6 +220,8 @@ export function HistoryTab({ onDayClick, onWorkoutClick, onCardioClick, onSorene
   const handleItemClick = (item) => {
     if (item._kind === 'cardio') {
       onCardioClick?.(item);
+    } else if (item._kind === 'massage') {
+      onMassageClick?.(item);
     } else if (item._kind === 'soreness') {
       onSorenessClick?.(item);
     } else {
@@ -217,6 +241,7 @@ export function HistoryTab({ onDayClick, onWorkoutClick, onCardioClick, onSorene
       ...Object.fromEntries(getDays().map(day => [day.slug, true])),
       treadmill: true,
       bike: true,
+      massage: true,
       soreness: true,
     });
   };
@@ -226,6 +251,7 @@ export function HistoryTab({ onDayClick, onWorkoutClick, onCardioClick, onSorene
       ...Object.fromEntries(getDays().map(day => [day.slug, false])),
       treadmill: false,
       bike: false,
+      massage: false,
       soreness: false,
     });
   };
@@ -256,7 +282,7 @@ export function HistoryTab({ onDayClick, onWorkoutClick, onCardioClick, onSorene
           </div>
           <div>
             <div className="text-2xl sm:text-4xl font-black text-white">
-              {new Set([...workouts.map(w => w.date), ...cardioSessions.map(s => s.date), ...sorenessEntries.map(e => e.date)]).size}
+              {new Set([...workouts.map(w => w.date), ...cardioSessions.map(s => s.date), ...massages.map(m => m.date), ...sorenessEntries.map(e => e.date)]).size}
             </div>
             <div className="text-slate-300 text-[10px] sm:text-sm uppercase tracking-wide">Days Active</div>
           </div>
@@ -725,26 +751,30 @@ export function HistoryTab({ onDayClick, onWorkoutClick, onCardioClick, onSorene
               <div className="col-span-2 sm:col-span-3 lg:col-span-4 mt-2 pt-2 border-t border-slate-700/50">
                 <p className="text-slate-400 text-[10px] font-bold uppercase tracking-wide mb-1.5">Wellness</p>
               </div>
-              {(() => {
-                const isEnabled = enabledWorkoutTypes.soreness;
-                const isDimmed = hoveredWorkoutType && hoveredWorkoutType !== 'soreness';
+              {[
+                ['massage', 'Massage', MASSAGE_COLOR],
+                ['soreness', 'Soreness', SORENESS_COLOR],
+              ].map(([key, name, color]) => {
+                const isEnabled = enabledWorkoutTypes[key];
+                const isDimmed = hoveredWorkoutType && hoveredWorkoutType !== key;
                 return (
                   <button
-                    onClick={() => toggleWorkoutType('soreness')}
+                    key={key}
+                    onClick={() => toggleWorkoutType(key)}
                     className={`flex items-center gap-2 sm:gap-3 p-2 sm:p-3 rounded-lg border transition-all ${
                       isEnabled
                         ? 'border-slate-600 bg-slate-700/40 hover:bg-slate-700/60'
                         : 'border-slate-800 bg-slate-900/40 opacity-40 hover:opacity-60'
                     } ${isDimmed ? 'opacity-30' : ''}`}
-                    title={`Click to ${isEnabled ? 'hide' : 'show'} Soreness`}
+                    title={`Click to ${isEnabled ? 'hide' : 'show'} ${name}`}
                   >
                     <div
                       className="w-4 h-4 rounded-full flex-shrink-0 transition-all"
-                      style={{ backgroundColor: SORENESS_COLOR, filter: isEnabled ? 'none' : 'grayscale(1)' }}
+                      style={{ backgroundColor: color, filter: isEnabled ? 'none' : 'grayscale(1)' }}
                     />
                     <div className="text-left flex-1">
                       <div className={`font-bold ${isEnabled ? 'text-slate-200' : 'text-slate-600'}`}>
-                        Soreness
+                        {name}
                       </div>
                     </div>
                     <div className={`text-lg ${isEnabled ? 'text-green-400' : 'text-slate-700'}`}>
@@ -752,7 +782,7 @@ export function HistoryTab({ onDayClick, onWorkoutClick, onCardioClick, onSorene
                     </div>
                   </button>
                 );
-              })()}
+              })}
             </div>
           </div>
         </motion.div>

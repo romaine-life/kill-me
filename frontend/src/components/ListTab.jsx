@@ -1,23 +1,25 @@
 // Workout-tracker landing page. Renders the chronological feed of workouts,
-// cardio sessions, and soreness journal entries with an anatomical hero,
+// cardio sessions, massages, and soreness journal entries with an anatomical hero,
 // stats strip, filter tabs, and date-grouped timeline cards.
 //
 // Pixel-matched to the synergy design system (workout-tracker.html).
 
 import { useState, useEffect, useMemo } from 'react';
-import { describeLoggedDay, getDayInfo } from '../utils/dayConfig';
+import { describeLoggedDay } from '../utils/dayConfig';
 import { useApi } from '../api/useApi.js';
 import { formatTime12h, todayLocal } from '../utils/dateUtils';
 import { formatIntervalSummary } from '../utils/cardioTemplates.js';
 import { cardioColor, cardioName } from '../utils/cardioConfig.js';
 import { dayColor, pad2, sorenessTierColor } from '../utils/dayDesign';
 import { daysBetween } from '../utils/sorenessLink';
+import { MASSAGE_COLOR, massageName, sourceColor, sourceName, sourceTag } from '../utils/massageConfig';
 import { logEvent } from '../api/events.js';
 import {
   Bike,
   Activity,
   Dumbbell,
   ChevronRight,
+  HandHeart,
 } from 'lucide-react';
 
 const fmtDate = (iso) => {
@@ -31,28 +33,31 @@ const daysSince = (iso) => {
   return Math.round((b - a) / (1000 * 60 * 60 * 24));
 };
 
-export function ListTab({ onWorkoutClick, onCardioClick, onSorenessClick }) {
+export function ListTab({ onWorkoutClick, onCardioClick, onMassageClick, onSorenessClick }) {
   const [workouts, setWorkouts] = useState([]);
   const [cardioSessions, setCardioSessions] = useState([]);
   const [sorenessEntries, setSorenessEntries] = useState([]);
+  const [massages, setMassages] = useState([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState('all');
-  const { fetchWorkouts, fetchCardioSessions, fetchSoreness } = useApi();
+  const { fetchWorkouts, fetchCardioSessions, fetchSoreness, fetchMassageSessions } = useApi();
 
   useEffect(() => {
     let active = true;
     (async () => {
       setLoading(true);
       try {
-        const [w, c, s] = await Promise.all([
+        const [w, c, s, m] = await Promise.all([
           fetchWorkouts(),
           fetchCardioSessions(),
           fetchSoreness(),
+          fetchMassageSessions(),
         ]);
         if (!active) return;
         setWorkouts(w.workouts || []);
         setCardioSessions(c.sessions || []);
         setSorenessEntries(s.entries || []);
+        setMassages(m.sessions || []);
       } catch (err) {
         console.error('Error fetching list data:', err);
       } finally {
@@ -62,12 +67,13 @@ export function ListTab({ onWorkoutClick, onCardioClick, onSorenessClick }) {
     return () => {
       active = false;
     };
-  }, [fetchWorkouts, fetchCardioSessions, fetchSoreness]);
+  }, [fetchWorkouts, fetchCardioSessions, fetchSoreness, fetchMassageSessions]);
 
   const items = useMemo(() => {
     const merged = [
       ...workouts.map((w) => ({ ...w, _kind: 'workout' })),
       ...cardioSessions.map((c) => ({ ...c, _kind: 'cardio' })),
+      ...massages.map((m) => ({ ...m, _kind: 'massage' })),
       ...sorenessEntries.map((e) => ({ ...e, _kind: 'soreness' })),
     ].sort((a, b) => {
       const d = b.date.localeCompare(a.date);
@@ -75,7 +81,7 @@ export function ListTab({ onWorkoutClick, onCardioClick, onSorenessClick }) {
       return (b.time || '').localeCompare(a.time || '');
     });
     return filter === 'all' ? merged : merged.filter((i) => i._kind === filter);
-  }, [workouts, cardioSessions, sorenessEntries, filter]);
+  }, [workouts, cardioSessions, massages, sorenessEntries, filter]);
 
   const groups = useMemo(() => {
     const m = new Map();
@@ -87,14 +93,15 @@ export function ListTab({ onWorkoutClick, onCardioClick, onSorenessClick }) {
   }, [items]);
 
   const filterCounts = useMemo(() => {
-    const all = workouts.length + cardioSessions.length + sorenessEntries.length;
+    const all = workouts.length + cardioSessions.length + massages.length + sorenessEntries.length;
     return {
       all,
       workout: workouts.length,
       cardio: cardioSessions.length,
+      massage: massages.length,
       soreness: sorenessEntries.length,
     };
-  }, [workouts, cardioSessions, sorenessEntries]);
+  }, [workouts, cardioSessions, massages, sorenessEntries]);
 
   // Which filter is on and what the list showed (api/events.js).
   useEffect(() => {
@@ -106,9 +113,10 @@ export function ListTab({ onWorkoutClick, onCardioClick, onSorenessClick }) {
     () => [
       ...workouts.map((w) => w.date),
       ...cardioSessions.map((c) => c.date),
+      ...massages.map((m) => m.date),
       ...sorenessEntries.map((e) => e.date),
     ],
-    [workouts, cardioSessions, sorenessEntries],
+    [workouts, cardioSessions, massages, sorenessEntries],
   );
 
   const cyclesCompleted = Math.floor(workouts.length / 12);
@@ -125,6 +133,7 @@ export function ListTab({ onWorkoutClick, onCardioClick, onSorenessClick }) {
     { id: 'all', label: 'All', count: filterCounts.all },
     { id: 'workout', label: 'Workouts', count: filterCounts.workout },
     { id: 'cardio', label: 'Cardio', count: filterCounts.cardio },
+    { id: 'massage', label: 'Massage', count: filterCounts.massage },
     { id: 'soreness', label: 'Soreness', count: filterCounts.soreness },
   ];
 
@@ -133,7 +142,7 @@ export function ListTab({ onWorkoutClick, onCardioClick, onSorenessClick }) {
       <StatsStrip workouts={workouts} cardio={cardioSessions} cycles={cyclesCompleted} activeDays={new Set(allDates).size} />
 
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-        <div style={{ display: 'flex', gap: 4, padding: 4, background: 'var(--bg-elevated)', borderRadius: 10, border: '1px solid var(--border-subtle)' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, padding: 4, maxWidth: '100%', boxSizing: 'border-box', background: 'var(--bg-elevated)', borderRadius: 10, border: '1px solid var(--border-subtle)' }}>
           {filters.map((f) => {
             const active = f.id === filter;
             return (
@@ -173,7 +182,7 @@ export function ListTab({ onWorkoutClick, onCardioClick, onSorenessClick }) {
           </div>
         ) : (
           groups.map(([date, dayItems]) => (
-            <DateGroup key={date} date={date} items={dayItems} onWorkoutClick={onWorkoutClick} onCardioClick={onCardioClick} onSorenessClick={onSorenessClick} />
+            <DateGroup key={date} date={date} items={dayItems} onWorkoutClick={onWorkoutClick} onCardioClick={onCardioClick} onMassageClick={onMassageClick} onSorenessClick={onSorenessClick} />
           ))
         )}
       </div>
@@ -215,7 +224,7 @@ function StatsStrip({ workouts, cardio, cycles, activeDays }) {
 }
 
 // ── Date group ─────────────────────────────────────────────────────────
-function DateGroup({ date, items, onWorkoutClick, onCardioClick, onSorenessClick }) {
+function DateGroup({ date, items, onWorkoutClick, onCardioClick, onMassageClick, onSorenessClick }) {
   const ds = daysSince(date);
   const rel = ds === 0 ? 'today' : ds === 1 ? 'yesterday' : `${ds} days ago`;
   return (
@@ -228,6 +237,7 @@ function DateGroup({ date, items, onWorkoutClick, onCardioClick, onSorenessClick
         {items.map((it) => {
           if (it._kind === 'workout') return <WorkoutCard key={it.id} w={it} onClick={onWorkoutClick} />;
           if (it._kind === 'cardio') return <CardioCard key={it.id} c={it} onClick={onCardioClick} />;
+          if (it._kind === 'massage') return <MassageCard key={it.id} m={it} onClick={onMassageClick} />;
           if (it._kind === 'soreness') return <SorenessCard key={it.id || `s-${it.date}`} s={it} onClick={onSorenessClick} />;
           return null;
         })}
@@ -378,6 +388,67 @@ function CardioCard({ c, onClick }) {
   );
 }
 
+// ── Massage card ───────────────────────────────────────────────────────
+function MassageCard({ m, onClick }) {
+  const areas = m.areas || [];
+  return (
+    <div
+      onClick={() => onClick?.(m)}
+      onKeyDown={(event) => {
+        if (onClick && (event.key === 'Enter' || event.key === ' ')) {
+          event.preventDefault();
+          onClick(m);
+        }
+      }}
+      role={onClick ? 'button' : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      style={{
+        borderRadius: 12,
+        border: '1px solid var(--border-subtle)',
+        background: 'var(--bg-raised)',
+        padding: '14px 16px',
+        display: 'grid',
+        gridTemplateColumns: 'auto minmax(0, 1fr) auto',
+        alignItems: 'center',
+        gap: 14,
+        cursor: onClick ? 'pointer' : 'default',
+      }}
+    >
+      <div style={{ width: 40, height: 40, borderRadius: 8, background: `${MASSAGE_COLOR}1a`, color: MASSAGE_COLOR, display: 'grid', placeItems: 'center' }}>
+        <HandHeart size={16} />
+      </div>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <span
+            style={{
+              fontFamily: 'var(--font-primary)',
+              fontWeight: 700,
+              fontSize: 11,
+              letterSpacing: '0.04em',
+              textTransform: 'uppercase',
+              padding: '3px 8px',
+              borderRadius: 9999,
+              background: `${MASSAGE_COLOR}24`,
+              color: MASSAGE_COLOR,
+            }}
+          >
+            Massage
+          </span>
+          <span style={{ fontFamily: 'var(--font-primary)', fontWeight: 600, fontSize: 15, color: 'var(--fg-primary)' }}>
+            {massageName(m)}
+          </span>
+        </div>
+        <div style={{ fontSize: 12, color: 'var(--fg-muted)', fontFamily: 'var(--font-mono)' }}>
+          {m.time && <>{formatTime12h(m.time)}</>}
+          {m.time && areas.length > 0 && ' · '}
+          {areas.length > 0 && areas.join(', ')}
+        </div>
+      </div>
+      {m.durationMinutes != null && <MetricStat val={m.durationMinutes} unit="min" />}
+    </div>
+  );
+}
+
 function MetricStat({ val, unit }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', lineHeight: 1 }}>
@@ -441,7 +512,7 @@ function SorenessCard({ s, onClick }) {
           e.g. Aug 14 leg day above soreness carried over from Aug 13 abs day.
           The attribution therefore has to name the day and its date outright;
           a bare "from D04" reads as a footnote on the card above it. */}
-      {s.sourceWorkoutDay != null && (
+      {(s.sourceWorkoutDay != null || s.sourceKind === 'massage') && (
         <div
           style={{
             display: 'inline-flex',
@@ -455,19 +526,19 @@ function SorenessCard({ s, onClick }) {
             maxWidth: '100%',
             boxSizing: 'border-box',
             background: 'rgba(255,255,255,0.03)',
-            borderLeft: `3px solid ${dayColor(s.sourceWorkoutDaySlug)}`,
+            borderLeft: `3px solid ${sourceColor(s)}`,
           }}
         >
           <span style={{ fontSize: 10, letterSpacing: '0.04em', textTransform: 'uppercase', color: 'var(--fg-faint)', fontFamily: 'var(--font-primary)', fontWeight: 700 }}>
             Caused by
           </span>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            <span style={{ width: 7, height: 7, borderRadius: '50%', background: dayColor(s.sourceWorkoutDaySlug) }} />
+            <span style={{ width: 7, height: 7, borderRadius: '50%', background: sourceColor(s) }} />
             <span className="tnum" style={{ fontSize: 11, fontFamily: 'var(--font-mono)', fontWeight: 700, color: 'var(--fg-body)' }}>
-              D{pad2(s.sourceWorkoutDay)}
+              {sourceTag(s)}
             </span>
             <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--fg-primary)' }}>
-              {getDayInfo(s.sourceWorkoutDaySlug)?.name}
+              {sourceName(s)}
             </span>
           </span>
           {s.sourceWorkoutDate && (

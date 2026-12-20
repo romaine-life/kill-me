@@ -11,9 +11,12 @@
 // Entries written before workout attribution existed have no source workout and
 // show up as "unattributed"; they still render and can still be edited.
 //
+// A massage can be the source instead of a workout (`sourceKind: 'massage'`,
+// see utils/massageConfig.js); its soreness is a recovery curve like any other.
+//
 // Data model: { id, date, level, muscles: [{ group, muscle, level }],
-//               sourceWorkoutId, sourceWorkoutDaySlug, sourceWorkoutDay,
-//               sourceWorkoutDate }.
+//               sourceKind, sourceWorkoutId, sourceWorkoutDaySlug,
+//               sourceWorkoutDay, sourceWorkoutDate }.
 
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { apiFetch } from '../api/client';
@@ -23,7 +26,8 @@ import { toggleMuscleGroupSelection, toggleMuscleSelection } from '../utils/musc
 import { todayLocal } from '../utils/dateUtils';
 import { getDayInfo, describeLoggedDay } from '../utils/dayConfig';
 import { dayColor, pad2, sorenessTierColor } from '../utils/dayDesign';
-import { buildRecoveryCurves, daysBetween, groupsForDay, sorenessDocId } from '../utils/sorenessLink';
+import { buildRecoveryCurves, daysBetween, groupsForSource, sorenessDocId } from '../utils/sorenessLink';
+import { MASSAGE_COLOR, isMassageSource, massageName, sourceColor, sourceName, sourceTag } from '../utils/massageConfig';
 import { nextDate } from '../utils/sorenessFollowUp';
 import { AnatomyDiagram } from './AnatomyDiagrams';
 import { SorenessLanes } from './SorenessLanes';
@@ -79,28 +83,61 @@ function relativeLabel(offset) {
 // Alias for readability within this component
 const todayStr = todayLocal;
 
-// Normalise a logged-workout document into the compact source shape the editor
-// and the saved entry both use.
-function toSource(workout) {
-  if (!workout) return null;
+const isMassage = (record) => record?.type === 'massage-session';
+
+// How a source record (a logged workout or a massage) presents itself.
+const recordColor = (record) => (isMassage(record) ? MASSAGE_COLOR : dayColor(record.daySlug));
+const recordTag = (record) => (isMassage(record) ? 'MSG' : `D${pad2(record.dayNumber)}`);
+const recordName = (record) => (isMassage(record) ? massageName(record) : describeLoggedDay(record));
+
+// Normalise a logged-workout or massage document into the compact source shape
+// the editor and the saved entry both use.
+function toSource(record) {
+  if (!record) return null;
+  if (isMassage(record)) {
+    return {
+      kind: 'massage',
+      id: record.id,
+      daySlug: null,
+      dayNumber: null,
+      dayName: massageName(record),
+      date: record.date,
+      areas: record.areas || [],
+      color: MASSAGE_COLOR,
+      tag: 'MSG',
+    };
+  }
   return {
-    id: workout.id,
-    daySlug: workout.daySlug,
-    dayNumber: workout.dayNumber,
-    dayName: describeLoggedDay(workout),
-    date: workout.date,
+    kind: 'workout',
+    id: record.id,
+    daySlug: record.daySlug,
+    dayNumber: record.dayNumber,
+    dayName: describeLoggedDay(record),
+    date: record.date,
+    color: dayColor(record.daySlug),
+    tag: `D${pad2(record.dayNumber)}`,
   };
 }
 
-// The originating workout as a saved record names it, or null when it names none.
-function sourceOfEntry(entry) {
+// The source as a saved record names it, or null when it names none. A massage
+// is looked up for its name and areas; one since deleted still links by date.
+function sourceOfEntry(entry, massages = []) {
   if (!entry.sourceWorkoutId) return null;
+  if (isMassageSource(entry)) {
+    const massage = massages.find((m) => m.id === entry.sourceWorkoutId);
+    return massage
+      ? toSource(massage)
+      : toSource({ type: 'massage-session', id: entry.sourceWorkoutId, date: entry.sourceWorkoutDate });
+  }
   return {
+    kind: 'workout',
     id: entry.sourceWorkoutId,
     daySlug: entry.sourceWorkoutDaySlug,
     dayNumber: entry.sourceWorkoutDay,
     dayName: getDayInfo(entry.sourceWorkoutDaySlug)?.name || `Day ${entry.sourceWorkoutDay}`,
     date: entry.sourceWorkoutDate,
+    color: dayColor(entry.sourceWorkoutDaySlug),
+    tag: `D${pad2(entry.sourceWorkoutDay)}`,
   };
 }
 
@@ -130,14 +167,16 @@ export function SorenessTab({
   onLogged,
   onOpenWorkout,
   onOpenCardio,
+  onOpenMassage,
   onOpenSoreness,
 }) {
   const [entries, setEntries] = useState([]);
   const [workouts, setWorkouts] = useState([]);
   const [cardioSessions, setCardioSessions] = useState([]);
+  const [massages, setMassages] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const { fetchSoreness, fetchWorkouts, fetchCardioSessions } = useApi();
+  const { fetchSoreness, fetchWorkouts, fetchCardioSessions, fetchMassageSessions } = useApi();
   const isMobile = useIsMobile();
 
   // Editor state
@@ -176,20 +215,22 @@ export function SorenessTab({
   const loadData = useCallback(async () => {
     try {
       setLoading(true);
-      const [sorenessData, workoutData, cardioData] = await Promise.all([
+      const [sorenessData, workoutData, cardioData, massageData] = await Promise.all([
         fetchSoreness(),
         fetchWorkouts(),
         fetchCardioSessions(),
+        fetchMassageSessions(),
       ]);
       setEntries(sorenessData.entries || []);
       setWorkouts(workoutData.workouts || []);
       setCardioSessions(cardioData.sessions || []);
+      setMassages(massageData.sessions || []);
     } catch (err) {
       setError(err.message);
     } finally {
       setLoading(false);
     }
-  }, [fetchSoreness, fetchWorkouts, fetchCardioSessions]);
+  }, [fetchSoreness, fetchWorkouts, fetchCardioSessions, fetchMassageSessions]);
 
   // Fetch the recovery records and the strength/cardio activity that gives
   // them context on the shared date rail.
@@ -201,6 +242,12 @@ export function SorenessTab({
   const workoutsByDate = useMemo(
     () => [...workouts].sort((a, b) => b.date.localeCompare(a.date) || (b.time || '').localeCompare(a.time || '')),
     [workouts],
+  );
+
+  // Everything soreness can come from — workouts and massages — newest first.
+  const sourcesByDate = useMemo(
+    () => [...workouts, ...massages].sort((a, b) => b.date.localeCompare(a.date) || (b.time || '').localeCompare(a.time || '')),
+    [workouts, massages],
   );
 
   // Arriving from "Log soreness" on a workout elsewhere in the app: wait for
@@ -250,7 +297,7 @@ export function SorenessTab({
   // Search results, restricted to the source day's groups unless overridden
   const visibleGroups = useMemo(() => {
     if (showAllGroups || !editSource) return MUSCLE_GROUPS;
-    return groupsForDay(editSource.daySlug);
+    return groupsForSource(editSource);
   }, [showAllGroups, editSource]);
 
   const searchResults = useMemo(() => {
@@ -298,7 +345,8 @@ export function SorenessTab({
     closeEditor();
     setChangingSource(false);
     resetPicker();
-    onOpenWorkout?.(workout);
+    if (isMassage(workout)) onOpenMassage?.(workout);
+    else onOpenWorkout?.(workout);
   }
 
   // Parent-launched editors temporarily replace an Activity view. Closing one
@@ -362,7 +410,7 @@ export function SorenessTab({
 
   function beginFollowUp(entry) {
     setEditDate(nextDate(entry.date));
-    setEditSource(sourceOfEntry(entry));
+    setEditSource(sourceOfEntry(entry, massages));
     setOriginalId(null);
     setEditLevel(entryLevel(entry));
     setEditMuscles((entry.muscles || []).map((muscle) => ({ ...muscle })));
@@ -385,7 +433,7 @@ export function SorenessTab({
   // Edit an existing entry.
   function startEdit(entry) {
     setEditDate(entry.date);
-    setEditSource(sourceOfEntry(entry));
+    setEditSource(sourceOfEntry(entry, massages));
     setShowAllGroups(!entry.sourceWorkoutId);
     setOriginalId(entry.id || sorenessDocId(entry.date, entry.sourceWorkoutId));
     setFromPicker(false);
@@ -440,6 +488,7 @@ export function SorenessTab({
           date: editDate,
           level: editLevel,
           muscles: cleanMuscles,
+          sourceKind: editSource?.kind || null,
           sourceWorkoutId: editSource?.id || null,
           sourceWorkoutDaySlug: editSource?.daySlug || null,
           sourceWorkoutDay: editSource?.dayNumber ?? null,
@@ -512,19 +561,19 @@ export function SorenessTab({
           >
             <ChevronLeft size={13} style={{ verticalAlign: -2 }} /> Back
           </button>
-          <h2 style={styles.heading}>{changingSource ? 'Change originating workout' : 'Add soreness'}</h2>
+          <h2 style={styles.heading}>{changingSource ? 'Change what caused it' : 'Add soreness'}</h2>
         </div>
         <p style={{ color: colors.text.tertiary, fontSize: 12, margin: '0 0 18px 0' }}>
           {changingSource
-            ? 'Choose a different workout. The rest of the soreness record stays intact.'
-            : 'Which workout is the soreness from?'}
+            ? 'Choose a different workout or massage. The rest of the soreness record stays intact.'
+            : 'Which workout or massage is the soreness from?'}
         </p>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 460, overflowY: 'auto' }}>
-          {workoutsByDate.length === 0 && (
-            <p style={{ color: colors.text.tertiary, fontSize: 13 }}>No logged workouts to attribute to.</p>
+          {sourcesByDate.length === 0 && (
+            <p style={{ color: colors.text.tertiary, fontSize: 13 }}>No logged workouts or massages to attribute to.</p>
           )}
-          {workoutsByDate.map((w) => {
+          {sourcesByDate.map((w) => {
             const since = daysBetween(w.date, todayStr());
             const logged = entries.filter((e) => e.sourceWorkoutId === w.id).length;
             return (
@@ -533,20 +582,20 @@ export function SorenessTab({
                 onClick={() => changingSource ? changeEntrySource(toSource(w)) : beginCreateForWorkout(w, { viaPicker: true })}
                 style={styles.sourceOption}
               >
-                <span style={{ ...styles.dayChip, borderColor: dayColor(w.daySlug) }}>
-                  <span style={{ width: 6, height: 6, borderRadius: '50%', background: dayColor(w.daySlug) }} />
-                  D{pad2(w.dayNumber)}
+                <span style={{ ...styles.dayChip, borderColor: recordColor(w) }}>
+                  <span style={{ width: 6, height: 6, borderRadius: '50%', background: recordColor(w) }} />
+                  {recordTag(w)}
                 </span>
                 <span style={{ flex: 1, minWidth: 0, textAlign: 'left' }}>
                   <span style={{ display: 'block', fontSize: 13, fontWeight: 600, color: colors.text.primary }}>
-                    {describeLoggedDay(w)}
+                    {recordName(w)}
                   </span>
                   <span style={{ display: 'block', fontSize: 11, color: colors.text.tertiary }}>
                     {formatShortDate(w.date)} · {since === 0 ? 'today' : `${since} day${since === 1 ? '' : 's'} ago`}
                     {logged > 0 && ` · ${logged} soreness log${logged === 1 ? '' : 's'}`}
                   </span>
                 </span>
-                <span style={styles.sourceAction}>{changingSource ? 'Select workout' : 'Log soreness'} →</span>
+                <span style={styles.sourceAction}>{changingSource ? `Select ${isMassage(w) ? 'massage' : 'workout'}` : 'Log soreness'} →</span>
               </button>
             );
           })}
@@ -557,7 +606,7 @@ export function SorenessTab({
           style={{ ...styles.sourceOption, marginTop: 12, borderStyle: 'dashed' }}
         >
           <span style={{ fontSize: 13, color: colors.text.secondary }}>
-            {changingSource ? 'Remove originating workout' : 'Add soreness without an originating workout'}
+            {changingSource ? 'Remove what caused it' : 'Add soreness without a workout or massage'}
           </span>
           <span style={{ ...styles.sourceAction, marginLeft: 'auto' }}>
             {changingSource ? 'Remove link' : 'Create record'} →
@@ -597,13 +646,13 @@ export function SorenessTab({
         </p>
 
         {/* Originating workout */}
-        <div style={styles.fieldLabel}>Originating workout</div>
+        <div style={styles.fieldLabel}>{editSource?.kind === 'massage' ? 'Originating massage' : 'Originating workout'}</div>
         <div style={styles.sourceBanner}>
           {editSource ? (
             <>
-              <span style={{ ...styles.dayChip, borderColor: dayColor(editSource.daySlug) }}>
-                <span style={{ width: 6, height: 6, borderRadius: '50%', background: dayColor(editSource.daySlug) }} />
-                D{pad2(editSource.dayNumber)}
+              <span style={{ ...styles.dayChip, borderColor: editSource.color }}>
+                <span style={{ width: 6, height: 6, borderRadius: '50%', background: editSource.color }} />
+                {editSource.tag}
               </span>
               <span style={{ fontSize: 13, color: colors.text.primary, fontWeight: 600 }}>{editSource.dayName}</span>
               <span style={{ fontSize: 11, color: colors.text.tertiary }}>
@@ -612,17 +661,17 @@ export function SorenessTab({
               </span>
             </>
           ) : (
-            <span style={{ fontSize: 12, color: colors.text.tertiary }}>Not attributed to a workout</span>
+            <span style={{ fontSize: 12, color: colors.text.tertiary }}>Not attributed to a workout or massage</span>
           )}
           <span style={{ flex: 1 }} />
           <button onClick={() => { setChangingSource(true); setEditorStep('source'); }} style={styles.linkBtn}>
-            {editSource ? 'Change workout' : 'Link a workout'}
+            {editSource ? 'Change source' : 'Link a workout or massage'}
           </button>
         </div>
 
         {offset != null && offset < 0 && (
           <p style={{ color: colors.accent.amber, fontSize: 12, margin: '0 0 12px 0' }}>
-            This date is before the workout — soreness can't precede its cause.
+            This date is before the {editSource?.kind === 'massage' ? 'massage' : 'workout'} — soreness can't precede its cause.
           </p>
         )}
 
@@ -786,6 +835,7 @@ export function SorenessTab({
         <SorenessLanes
           entries={entries}
           workouts={workoutsByDate}
+          massages={massages}
           cardioSessions={cardioSessions}
           onOpenWorkout={showWorkout}
           onOpenCardio={onOpenCardio}
@@ -801,7 +851,7 @@ export function SorenessTab({
       <div style={{ width: '100%', maxWidth: 1000, minWidth: 0, boxSizing: 'border-box' }}>
         {error && <p style={{ color: colors.accent.red, fontSize: 12, marginBottom: 12 }}>{error}</p>}
         <RecoveryTimeline
-          workouts={workoutsByDate}
+          workouts={sourcesByDate}
           entries={entries}
           isAdmin={isAdmin}
           isMobile={isMobile}
@@ -873,12 +923,12 @@ export function SorenessTab({
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 2 }}>
                         {entry.sourceWorkoutId ? (
                           <>
-                            <span style={{ ...styles.dayChip, borderColor: dayColor(entry.sourceWorkoutDaySlug) }}>
-                              <span style={{ width: 5, height: 5, borderRadius: '50%', background: dayColor(entry.sourceWorkoutDaySlug) }} />
-                              D{pad2(entry.sourceWorkoutDay)}
+                            <span style={{ ...styles.dayChip, borderColor: sourceColor(entry) }}>
+                              <span style={{ width: 5, height: 5, borderRadius: '50%', background: sourceColor(entry) }} />
+                              {sourceTag(entry)}
                             </span>
                             <span style={{ fontSize: 11, color: colors.text.tertiary }}>
-                              {getDayInfo(entry.sourceWorkoutDaySlug)?.name}
+                              {sourceName(entry)}
                               {offset != null && ` · ${relativeLabel(offset)}`}
                             </span>
                           </>
@@ -1043,8 +1093,9 @@ function RecoveryTimeline({ workouts, entries, isAdmin, isMobile, onOpenWorkout,
   );
 }
 
+// One source's recovery: a workout's, or a massage's.
 function WorkoutRecoveryCard({ workout, curve, isMobile, onOpenWorkout }) {
-  const color = dayColor(workout.daySlug);
+  const color = recordColor(workout);
   const span = curve ? Math.max(1, ...curve.muscles.map((m) => m.spanDays)) : 0;
   const columns = span + 1; // day 0 (the workout) through the last log
   const labelWidth = isMobile ? undefined : 150;
@@ -1057,10 +1108,10 @@ function WorkoutRecoveryCard({ workout, curve, isMobile, onOpenWorkout }) {
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
         <span style={{ ...styles.dayChip, borderColor: color }}>
           <span style={{ width: 6, height: 6, borderRadius: '50%', background: color }} />
-          D{pad2(workout.dayNumber)}
+          {recordTag(workout)}
         </span>
         <span style={{ fontSize: 14, fontWeight: 600, color: colors.text.primary }}>
-          {describeLoggedDay(workout)}
+          {recordName(workout)}
         </span>
         <span style={{ fontSize: 11, color: colors.text.tertiary }}>{formatShortDate(workout.date)}</span>
         {!isMobile && <span style={{ flex: 1 }} />}
@@ -1074,7 +1125,7 @@ function WorkoutRecoveryCard({ workout, curve, isMobile, onOpenWorkout }) {
             <span style={{ fontSize: 11, color: colors.text.disabled, fontStyle: 'italic' }}>no soreness logged</span>
           )}
           <button onClick={() => onOpenWorkout(workout)} style={styles.linkBtn}>
-            View workout
+            {isMassage(workout) ? 'View massage' : 'View workout'}
           </button>
         </span>
       </div>
@@ -1089,7 +1140,7 @@ function WorkoutRecoveryCard({ workout, curve, isMobile, onOpenWorkout }) {
             <div style={styles.stripScroller}>
               <div style={{ display: 'flex', gap: 2 }}>
                 {Array.from({ length: columns }, (_, i) => (
-                  <span key={i} style={styles.rulerCell}>{i === 0 ? 'W' : `+${i}`}</span>
+                  <span key={i} style={styles.rulerCell}>{i === 0 ? (isMassage(workout) ? 'M' : 'W') : `+${i}`}</span>
                 ))}
               </div>
             </div>

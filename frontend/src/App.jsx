@@ -71,6 +71,7 @@ function App() {
   const [refreshKey, setRefreshKey] = useState(0);
   const [logViewWorkout, setLogViewWorkout] = useState(null);
   const [logViewCardio, setLogViewCardio] = useState(null);
+  const [logViewMassage, setLogViewMassage] = useState(null);
   const [detailStack, setDetailStack] = useState([]);
   // Workout handed to the Soreness tab by a "Log soreness" action elsewhere,
   // so the editor opens already attributed to it. Cleared once consumed.
@@ -140,6 +141,7 @@ function App() {
     setDetailStack([]);
     setLogViewWorkout(null);
     setLogViewCardio(null);
+    setLogViewMassage(null);
     setLogInitialDay(dayNumber);
     setLogInitialDate(date);
     navigateTab('log');
@@ -163,6 +165,7 @@ function App() {
     setDetailStack([]);
     setLogViewWorkout(workout);
     setLogViewCardio(null);
+    setLogViewMassage(null);
     setLogInitialDay(null);
     setLogInitialDate(null);
     navigateTab('log');
@@ -199,9 +202,33 @@ function App() {
     setDetailStack([]);
     setLogViewCardio(session);
     setLogViewWorkout(null);
+    setLogViewMassage(null);
     setLogInitialDay(null);
     setLogInitialDate(null);
     navigateTab('log');
+  };
+
+  const handleEditMassage = (session) => {
+    if (session === null) {
+      setLogViewMassage(null);
+      return;
+    }
+    setDetailStack([]);
+    setLogViewMassage(session);
+    setLogViewWorkout(null);
+    setLogViewCardio(null);
+    setLogInitialDay(null);
+    setLogInitialDate(null);
+    navigateTab('log');
+  };
+
+  // Saving or deleting a massage ends on the Activity page, where it now shows.
+  const handleMassageSaved = () => {
+    setLogViewMassage(null);
+    setRefreshKey(prev => prev + 1);
+    setDetailStack([]);
+    setActivityView(DEFAULT_ACTIVITY_VIEW);
+    navigateTab('soreness');
   };
 
   const handleEditSoreness = (entry) => {
@@ -263,6 +290,7 @@ function App() {
   const handleEditRecord = (kind, record) => {
     if (kind === 'workout') handleEditWorkout(record);
     if (kind === 'cardio') handleEditCardio(record);
+    if (kind === 'massage') handleEditMassage(record);
     if (kind === 'soreness') handleEditSoreness(record);
   };
 
@@ -275,6 +303,7 @@ function App() {
     setLogInitialDate(null);
     setLogViewWorkout(null);
     setLogViewCardio(null);
+    setLogViewMassage(null);
     setDetailStack([]);
     setActivityView(DEFAULT_ACTIVITY_VIEW);
     navigateTab('soreness');
@@ -391,6 +420,7 @@ function App() {
                   onLogged={handleSorenessLogged}
                   onOpenWorkout={(workout) => handleOpenRecord('workout', workout)}
                   onOpenCardio={(session) => handleOpenRecord('cardio', session)}
+                  onOpenMassage={(session) => handleOpenRecord('massage', session)}
                   onOpenSoreness={(entry) => handleOpenRecord('soreness', entry)}
                 />
               ) : activityView === 'calendar' ? (
@@ -399,6 +429,7 @@ function App() {
                   onDayClick={isAdmin ? handleOpenLog : undefined}
                   onWorkoutClick={(workout) => handleOpenRecord('workout', workout)}
                   onCardioClick={(session) => handleOpenRecord('cardio', session)}
+                  onMassageClick={(session) => handleOpenRecord('massage', session)}
                   onSorenessClick={(entry) => handleOpenRecord('soreness', entry)}
                 />
               ) : activityView === 'list' ? (
@@ -406,6 +437,7 @@ function App() {
                   key={refreshKey}
                   onWorkoutClick={(workout) => handleOpenRecord('workout', workout)}
                   onCardioClick={(session) => handleOpenRecord('cardio', session)}
+                  onMassageClick={(session) => handleOpenRecord('massage', session)}
                   onSorenessClick={(entry) => handleOpenRecord('soreness', entry)}
                 />
               ) : (
@@ -415,6 +447,7 @@ function App() {
                   view={activityView}
                   onOpenWorkout={(workout) => handleOpenRecord('workout', workout)}
                   onOpenCardio={(session) => handleOpenRecord('cardio', session)}
+                  onOpenMassage={(session) => handleOpenRecord('massage', session)}
                   onOpenSoreness={(entry) => handleOpenRecord('soreness', entry)}
                 />
               )}
@@ -440,6 +473,9 @@ function App() {
               }}
               viewCardio={logViewCardio}
               onViewCardio={handleEditCardio}
+              viewMassage={logViewMassage}
+              onViewMassage={handleEditMassage}
+              onMassageSaved={handleMassageSaved}
               onCardioChanged={() => {
                 setLogViewCardio(null);
                 setRefreshKey(prev => prev + 1);

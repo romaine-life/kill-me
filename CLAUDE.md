@@ -127,7 +127,7 @@ frontend/          React 19 SPA (Vite + Tailwind CSS 4)
   ├── All reads use the same-origin public API
   └── Built into the application image and served by Express on AKS
 
-backend/routes/    Express router factories (workouts, soreness, cardio)
+backend/routes/    Express router factories (workouts, soreness, cardio, massage)
   ├── Public GET routes read Cosmos DB for every visitor
   ├── Authenticated admin routes perform writes
   └── Imported locally by backend/server.js — no longer published to GitHub Packages
@@ -207,7 +207,8 @@ distinguished by a `type` field:
 | `schema-migration` | Record that a migration ran. Its existence is what stops it running again | `version`, `name`, `appliedAt`, `durationMs` |
 | `cardio-session` | A completed cardio session | `userId`, `date`, `time` (HH:MM, nullable), `activity` (treadmill/bike), `durationMinutes`, `treadmill{}`, `bike{}`. A steady walk is a treadmill session with a single `walk` interval — not its own activity |
 | `cardio-template` | Shared treadmill template (library) | `userId` (`shared`), `templateId`, `name`, `description`, `activity`, `intervals[]` (`{type, speedMph, durationMinutes}`), `sortOrder`, `steady`. A `steady` template (the walk) has its pace entered per session, and the document holds the default — logging with "this is the new default" writes the entered values back to it, exactly as an exercise definition holds a strength default |
-| `soreness-entry` | Soreness record linked to an optional originating workout | `userId`, `date`, required `level` (1–10), optional `muscles[]` (`{group, muscle, level}`), optional source-workout fields |
+| `massage-session` | A massage. Recovery work, not cardio, so its own type; it can cause soreness | `userId`, `date`, `time` (HH:MM, nullable), `durationMinutes`, `style`, `areas[]` (muscle-taxonomy group names), `notes` |
+| `soreness-entry` | Soreness record linked to an optional originating workout or massage | `userId`, `date`, required `level` (1–10), optional `muscles[]` (`{group, muscle, level}`), optional source fields: `sourceKind` (`workout`/`massage`; absent on older records, which are workouts), `sourceWorkoutId`, `sourceWorkoutDate`, and for a workout `sourceWorkoutDaySlug`/`sourceWorkoutDay`. The `sourceWorkout*` names are kept for a massage source too rather than migrating every record |
 | `settings` | Per-user settings (current day) | `userId`, `currentDaySlug` |
 | `account` | Microsoft auth account record | `userId`, `provider`, `name`, `email`, `role` |
 

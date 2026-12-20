@@ -1,5 +1,5 @@
 import { createElement, useEffect, useMemo, useRef, useState } from 'react';
-import { Activity, Bike, ChevronLeft, Dumbbell, Wrench } from 'lucide-react';
+import { Activity, Bike, ChevronLeft, Dumbbell, HandHeart, Wrench } from 'lucide-react';
 import { useApi } from '../api/useApi.js';
 import { colors } from '../colors';
 import { cardioColor, cardioName } from '../utils/cardioConfig';
@@ -8,6 +8,7 @@ import { formatTime12h, todayLocal } from '../utils/dateUtils';
 import { describeLoggedDay, getDayInfo } from '../utils/dayConfig';
 import { dayColor, pad2 } from '../utils/dayDesign';
 import { findFollowUp, nextDate, pendingFollowUps } from '../utils/sorenessFollowUp';
+import { MASSAGE_COLOR, isMassageSource, massageName } from '../utils/massageConfig';
 
 function formatDate(dateStr) {
   if (!dateStr) return 'Date not recorded';
@@ -66,12 +67,12 @@ export function ActivityRecordDetail({
   onAddSoreness,
   onRecordNextDay,
 }) {
-  const { fetchWorkouts, fetchCardioSessions, fetchSoreness } = useApi();
-  const fetchers = useRef({ fetchWorkouts, fetchCardioSessions, fetchSoreness });
+  const { fetchWorkouts, fetchCardioSessions, fetchSoreness, fetchMassageSessions } = useApi();
+  const fetchers = useRef({ fetchWorkouts, fetchCardioSessions, fetchSoreness, fetchMassageSessions });
   useEffect(() => {
-    fetchers.current = { fetchWorkouts, fetchCardioSessions, fetchSoreness };
-  }, [fetchWorkouts, fetchCardioSessions, fetchSoreness]);
-  const [related, setRelated] = useState({ workouts: [], cardio: [], soreness: [] });
+    fetchers.current = { fetchWorkouts, fetchCardioSessions, fetchSoreness, fetchMassageSessions };
+  }, [fetchWorkouts, fetchCardioSessions, fetchSoreness, fetchMassageSessions]);
+  const [related, setRelated] = useState({ workouts: [], cardio: [], soreness: [], massages: [] });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -83,13 +84,15 @@ export function ActivityRecordDetail({
       fetchers.current.fetchWorkouts(),
       fetchers.current.fetchCardioSessions(),
       fetchers.current.fetchSoreness(),
+      fetchers.current.fetchMassageSessions(),
     ])
-      .then(([workoutData, cardioData, sorenessData]) => {
+      .then(([workoutData, cardioData, sorenessData, massageData]) => {
         if (!active) return;
         setRelated({
           workouts: workoutData.workouts || [],
           cardio: cardioData.sessions || [],
           soreness: sorenessData.entries || [],
+          massages: massageData.sessions || [],
         });
       })
       .catch((err) => {
@@ -112,9 +115,21 @@ export function ActivityRecordDetail({
           .sort((a, b) => b.date.localeCompare(a.date)),
       };
     }
+    if (kind === 'massage') {
+      return {
+        soreness: related.soreness
+          .filter((entry) => isMassageSource(entry) && entry.sourceWorkoutId === record.id)
+          .sort((a, b) => b.date.localeCompare(a.date)),
+      };
+    }
     if (kind === 'soreness') {
       return {
-        sourceWorkout: related.workouts.find((workout) => workout.id === record.sourceWorkoutId) || null,
+        sourceWorkout: isMassageSource(record)
+          ? null
+          : related.workouts.find((workout) => workout.id === record.sourceWorkoutId) || null,
+        sourceMassage: isMassageSource(record)
+          ? related.massages.find((massage) => massage.id === record.sourceWorkoutId) || null
+          : null,
         followUp: findFollowUp(record, related.soreness),
         pending: pendingFollowUps(record, related.soreness),
       };
@@ -148,10 +163,22 @@ export function ActivityRecordDetail({
           onEdit={() => onEdit?.('cardio', record)}
         />
       )}
+      {kind === 'massage' && (
+        <MassageDetail
+          session={record}
+          context={context}
+          isAdmin={isAdmin}
+          loading={loading}
+          onEdit={() => onEdit?.('massage', record)}
+          onOpenRecord={onOpenRecord}
+          onAddSoreness={() => onAddSoreness?.(record)}
+        />
+      )}
       {kind === 'soreness' && (
         <SorenessDetail
           entry={record}
           sourceWorkout={context.sourceWorkout}
+          sourceMassage={context.sourceMassage}
           followUp={context.followUp}
           pending={context.pending}
           onRecordNextDay={onRecordNextDay}
@@ -237,20 +264,9 @@ function WorkoutDetail({ workout, context, isAdmin, loading, onEdit, onOpenRecor
                 onClick={() => onOpenRecord?.('cardio', session)}
               />
             ))}
-            {context.soreness.map((entry) => {
-              const level = entryLevel(entry);
-              const muscles = entry.muscles || [];
-              return (
-                <RecordLink
-                  key={recordKey(entry)}
-                  eyebrow="Soreness"
-                  title={level ? `Intensity ${level} · ${levelLabel(level)}` : 'Intensity not recorded'}
-                  detail={`${formatDate(entry.date)} · ${muscles.length ? muscles.map((m) => m.muscle || m.group).join(', ') : 'No muscles specified'}`}
-                  accent={levelColor(level)}
-                  onClick={() => onOpenRecord?.('soreness', entry)}
-                />
-              );
-            })}
+            {context.soreness.map((entry) => (
+              <SorenessLink key={recordKey(entry)} entry={entry} onOpenRecord={onOpenRecord} />
+            ))}
           </div>
         </section>
       )}
@@ -349,6 +365,87 @@ function CardioDetail({ session, isAdmin, onEdit }) {
   );
 }
 
+function SorenessLink({ entry, onOpenRecord }) {
+  const level = entryLevel(entry);
+  const muscles = entry.muscles || [];
+  return (
+    <RecordLink
+      eyebrow="Soreness"
+      title={level ? `Intensity ${level} · ${levelLabel(level)}` : 'Intensity not recorded'}
+      detail={`${formatDate(entry.date)} · ${muscles.length ? muscles.map((m) => m.muscle || m.group).join(', ') : 'No muscles specified'}`}
+      accent={levelColor(level)}
+      onClick={() => onOpenRecord?.('soreness', entry)}
+    />
+  );
+}
+
+function MassageDetail({ session, context, isAdmin, loading, onEdit, onOpenRecord, onAddSoreness }) {
+  const areas = session.areas || [];
+  const metrics = [
+    ['Duration', session.durationMinutes != null ? `${session.durationMinutes} min` : 'Not recorded'],
+    ['Style', session.style || 'Not recorded'],
+    ['Areas worked', areas.length ? `${areas.length} recorded` : 'Not recorded'],
+  ];
+  const soreness = context.soreness || [];
+
+  return (
+    <>
+      <DetailHeader
+        eyebrow="Massage"
+        title={massageName(session)}
+        date={session.date}
+        time={session.time}
+        accent={MASSAGE_COLOR}
+        icon={HandHeart}
+        actions={isAdmin && (
+          <>
+            <button onClick={onAddSoreness} style={styles.primaryAction}>+ Add soreness</button>
+            <button onClick={onEdit} style={styles.secondaryAction}><Wrench size={13} /> Edit massage</button>
+          </>
+        )}
+      />
+
+      <section style={styles.section}>
+        <div style={styles.metricGridLarge}>
+          {metrics.map(([label, value]) => <DetailField key={label} label={label} value={value} />)}
+        </div>
+      </section>
+
+      {areas.length > 0 && (
+        <section style={styles.section}>
+          <h3 style={styles.sectionHeading}>Areas worked</h3>
+          <div style={styles.muscleList}>
+            {areas.map((area) => (
+              <div key={area} style={styles.musclePill}>
+                <span style={{ width: 7, height: 7, borderRadius: '50%', background: MASSAGE_COLOR }} />
+                <span>{area}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {session.notes && (
+        <section style={styles.section}>
+          <h3 style={styles.sectionHeading}>Notes</h3>
+          <div style={styles.note}>{session.notes}</div>
+        </section>
+      )}
+
+      {!loading && soreness.length > 0 && (
+        <section style={styles.section}>
+          <h3 style={styles.sectionHeading}>Soreness from this massage</h3>
+          <div style={styles.relatedGrid}>
+            {soreness.map((entry) => (
+              <SorenessLink key={recordKey(entry)} entry={entry} onOpenRecord={onOpenRecord} />
+            ))}
+          </div>
+        </section>
+      )}
+    </>
+  );
+}
+
 // Carry this soreness on to the next day, or open the record that already does.
 // With several records on the same day, the second button steps through them all.
 function NextDayActions({ entry, followUp, pending, onRecordNextDay, onOpenRecord }) {
@@ -375,7 +472,7 @@ function NextDayActions({ entry, followUp, pending, onRecordNextDay, onOpenRecor
   );
 }
 
-function SorenessDetail({ entry, sourceWorkout, followUp, pending, isAdmin, loading, onEdit, onOpenRecord, onRecordNextDay }) {
+function SorenessDetail({ entry, sourceWorkout, sourceMassage, followUp, pending, isAdmin, loading, onEdit, onOpenRecord, onRecordNextDay }) {
   const level = entryLevel(entry);
   const muscles = entry.muscles || [];
   const accent = levelColor(level);
@@ -429,7 +526,24 @@ function SorenessDetail({ entry, sourceWorkout, followUp, pending, isAdmin, load
         </section>
       )}
 
-      {!loading && (entry.sourceWorkoutId || entry.sourceWorkoutDay != null) && (
+      {!loading && isMassageSource(entry) && (
+        <section style={styles.section}>
+          <h3 style={styles.sectionHeading}>Originating massage</h3>
+          {sourceMassage ? (
+            <RecordLink
+              eyebrow="Massage"
+              title={massageName(sourceMassage)}
+              detail={formatDate(sourceMassage.date)}
+              accent={MASSAGE_COLOR}
+              onClick={() => onOpenRecord?.('massage', sourceMassage)}
+            />
+          ) : (
+            <div style={styles.note}>Massage · {formatDate(entry.sourceWorkoutDate)} (no longer recorded)</div>
+          )}
+        </section>
+      )}
+
+      {!loading && !isMassageSource(entry) && (entry.sourceWorkoutId || entry.sourceWorkoutDay != null) && (
         <section style={styles.section}>
           <h3 style={styles.sectionHeading}>Originating workout</h3>
           {sourceWorkout ? (

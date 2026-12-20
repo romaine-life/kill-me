@@ -1,6 +1,7 @@
 // Lanes view — a vertical date rail where each workout spawns a stripe that
 // runs for as long as its soreness lasted. Cardio sessions share the date rail
-// as peer activity records, but never spawn a soreness stripe.
+// as peer activity records, but never spawn a soreness stripe. Massages can
+// cause soreness, so they sit in the strength column and spawn stripes too.
 //
 // Reads like a git graph: the date axis is the trunk, workouts are commits, and
 // each recovery is a branch that slopes off its workout and runs down the page
@@ -20,10 +21,11 @@
 // alignment, inside a horizontally scrollable box for narrow screens.
 
 import { useMemo, useState, useEffect } from 'react';
-import { getDayInfo, describeLoggedDay } from '../utils/dayConfig';
+import { describeLoggedDay } from '../utils/dayConfig';
 import { dayColor, pad2 } from '../utils/dayDesign';
 import { CARDIO_MOTIONS, cardioColor, cardioMotion, cardioName } from '../utils/cardioConfig';
 import { buildTracks, packLanes, datesBetween, daysBetween } from '../utils/sorenessLink';
+import { MASSAGE_COLOR, massageName, sourceColor, sourceName, sourceTag } from '../utils/massageConfig';
 import { todayLocal } from '../utils/dateUtils';
 import { colors } from '../colors';
 
@@ -77,7 +79,7 @@ function shiftDays(date, delta) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-export function SorenessLanes({ entries, workouts, cardioSessions = [], onOpenWorkout, onOpenCardio, onOpenSoreness }) {
+export function SorenessLanes({ entries, workouts, massages = [], cardioSessions = [], onOpenWorkout, onOpenCardio, onOpenSoreness }) {
   const [group, setGroup] = useState('workout');   // 'workout' | 'muscle'
   const [gaps, setGaps] = useState('bridge');     // 'bridge' | 'break'
   const [order, setOrder] = useState('oldest');    // 'oldest' | 'newest'
@@ -93,7 +95,8 @@ export function SorenessLanes({ entries, workouts, cardioSessions = [], onOpenWo
 
     const built = buildTracks(entries.filter((e) => inWindow(e.date)), group);
     const { tracks, laneCount } = packLanes(built);
-    const visibleWorkouts = workouts.filter((w) => inWindow(w.date));
+    // Massages share the strength column: both are what soreness comes from.
+    const visibleWorkouts = [...workouts, ...massages].filter((w) => inWindow(w.date));
     const visibleCardio = activityContext === 'all'
       ? cardioSessions.filter((session) => inWindow(session.date))
       : [];
@@ -175,7 +178,7 @@ export function SorenessLanes({ entries, workouts, cardioSessions = [], onOpenWo
     for (const r of layout) if (r.kind === 'date') yByDate.set(r.date, r.y);
 
     return { layout, yByDate, bottom: yPos, tracks, laneCount, workoutsByDate, cardioByDate };
-  }, [entries, workouts, cardioSessions, activityContext, group, order, windowDays, quiet]);
+  }, [entries, workouts, massages, cardioSessions, activityContext, group, order, windowDays, quiet]);
 
   const { layout, yByDate, bottom, tracks, laneCount, workoutsByDate, cardioByDate } = model;
   const y = (date) => yByDate.get(date);
@@ -206,6 +209,7 @@ export function SorenessLanes({ entries, workouts, cardioSessions = [], onOpenWo
   }, [tracks, order]);
 
   const showCardioColumn = activityContext === 'all';
+  const hasMassages = [...workoutsByDate.values()].some((list) => list.some((w) => w.type === 'massage-session'));
   const dateX = 0;
   const cardioX = dateX + DATE_W + ACTIVITY_GAP;
   const workoutX = showCardioColumn
@@ -292,7 +296,7 @@ export function SorenessLanes({ entries, workouts, cardioSessions = [], onOpenWo
               </text>
             )}
             <text x={workoutX} y={12} style={{ fontSize: 8, fontFamily: 'monospace', fill: colors.text.disabled, letterSpacing: '0.08em' }}>
-              STRENGTH
+              {hasMassages ? 'STRENGTH · MASSAGE' : 'STRENGTH'}
             </text>
             <text x={laneX0} y={12} style={{ fontSize: 8, fontFamily: 'monospace', fill: colors.text.disabled, letterSpacing: '0.08em' }}>
               SORENESS
@@ -362,7 +366,7 @@ export function SorenessLanes({ entries, workouts, cardioSessions = [], onOpenWo
                   key={`c-${t.key}`}
                   d={`M${x1} ${y1} C${x1 + 34} ${y1} ${x2 - 30} ${y2} ${x2} ${y2}`}
                   fill="none"
-                  stroke={dayColor(t.sourceWorkoutDaySlug)}
+                  stroke={sourceColor(t)}
                   strokeWidth={1.5}
                   opacity={dim ? 0.18 : 0.75}
                 />
@@ -378,7 +382,7 @@ export function SorenessLanes({ entries, workouts, cardioSessions = [], onOpenWo
                 hover still resolves to exactly one date. */}
             {tracks.map((t) => {
               const x = laneX0 + t.lane * LANE_PITCH;
-              const color = dayColor(t.sourceWorkoutDaySlug);
+              const color = sourceColor(t);
               const dim = hover?.kind === 'soreness' && hover.workoutId !== t.sourceWorkoutId;
 
               // Consecutive days of like kind collapse into one segment. An
@@ -482,6 +486,7 @@ export function SorenessLanes({ entries, workouts, cardioSessions = [], onOpenWo
                         onMouseEnter={() =>
                           setHover({
                             kind: 'soreness',
+                            sourceKind: t.sourceKind,
                             workoutId: t.sourceWorkoutId,
                             daySlug: t.sourceWorkoutDaySlug,
                             day: t.sourceWorkoutDay,
@@ -589,16 +594,19 @@ export function SorenessLanes({ entries, workouts, cardioSessions = [], onOpenWo
 
                 return dayWorkouts.map((workout, i) => {
                   const dim = hover?.kind === 'soreness' && hover.workoutId !== workout.id;
-                  const c = dayColor(workout.daySlug);
+                  const massage = workout.type === 'massage-session';
+                  const c = massage ? MASSAGE_COLOR : dayColor(workout.daySlug);
                   const nodeY = r.y - ROW_H / 2 + 2 + i * (nodeHeight + gap);
-                  const label = `D${pad2(workout.dayNumber)} · ${describeLoggedDay(workout).slice(0, 15)}`;
+                  const label = massage
+                    ? `MSG · ${massageName(workout).slice(0, 15)}`
+                    : `D${pad2(workout.dayNumber)} · ${describeLoggedDay(workout).slice(0, 15)}`;
                   return (
                     <g
                       key={workout.id}
                       opacity={dim ? 0.3 : 1}
                       role={onOpenWorkout ? 'button' : undefined}
                       tabIndex={onOpenWorkout ? 0 : undefined}
-                      aria-label={onOpenWorkout ? `View strength workout ${label} from ${workout.date}` : undefined}
+                      aria-label={onOpenWorkout ? `View ${massage ? 'massage' : 'strength workout'} ${label} from ${workout.date}` : undefined}
                       style={{ cursor: onOpenWorkout ? 'pointer' : 'default' }}
                       onClick={() => onOpenWorkout?.(workout)}
                       onKeyDown={(event) => {
@@ -682,6 +690,13 @@ function HoverPanel({ hover, narrow }) {
     );
   }
 
+  // The soreness source in the field names the helpers read.
+  const hoverSource = {
+    sourceKind: hover.sourceKind,
+    sourceWorkoutDaySlug: hover.daySlug,
+    sourceWorkoutDay: hover.day,
+  };
+
   return (
     <div
       style={{
@@ -696,9 +711,9 @@ function HoverPanel({ hover, narrow }) {
       }}
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
-        <span style={{ width: 8, height: 8, borderRadius: '50%', background: dayColor(hover.daySlug) }} />
+        <span style={{ width: 8, height: 8, borderRadius: '50%', background: sourceColor(hoverSource) }} />
         <span style={{ fontSize: 12, fontWeight: 600, color: colors.text.primary }}>
-          D{pad2(hover.day)} · {getDayInfo(hover.daySlug)?.name}
+          {sourceTag(hoverSource)} · {sourceName(hoverSource)}
         </span>
       </div>
       <div style={{ fontSize: 11, color: colors.text.tertiary, marginBottom: 8 }}>

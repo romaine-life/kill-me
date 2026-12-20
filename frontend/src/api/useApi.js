@@ -16,6 +16,7 @@ const api = Object.freeze({
   fetchSoreness: () => apiFetch('/api/soreness'),
   fetchCardioSessions: () => apiFetch('/api/cardio-sessions'),
   fetchCardioTemplates: () => apiFetch('/api/cardio-templates'),
+  fetchMassageSessions: () => apiFetch('/api/massage-sessions'),
 });
 
 export function useApi() {

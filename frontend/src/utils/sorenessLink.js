@@ -51,6 +51,17 @@ export function groupsForDay(daySlug) {
   return DAY_MUSCLE_GROUPS[daySlug] || MUSCLE_GROUPS;
 }
 
+// Groups to show for a soreness source of either kind: a workout's day, or the
+// areas a massage worked. A massage with no areas recorded offers everything.
+export function groupsForSource(source) {
+  if (!source) return MUSCLE_GROUPS;
+  if (source.kind === 'massage') {
+    const areas = (source.areas || []).filter((group) => MUSCLE_GROUPS.includes(group));
+    return areas.length ? areas : MUSCLE_GROUPS;
+  }
+  return groupsForDay(source.daySlug);
+}
+
 // Whole days between two YYYY-MM-DD strings (b - a). Parsed at noon so DST
 // transitions can't shift the result by a day.
 export function daysBetween(a, b) {
@@ -84,6 +95,7 @@ export function buildRecoveryCurves(entries) {
     let curve = byWorkout.get(entry.sourceWorkoutId);
     if (!curve) {
       curve = {
+        sourceKind: entry.sourceKind ?? null,
         sourceWorkoutId: entry.sourceWorkoutId,
         sourceWorkoutDaySlug: entry.sourceWorkoutDaySlug ?? null,
         sourceWorkoutDay: entry.sourceWorkoutDay ?? null,
@@ -188,6 +200,7 @@ export function buildTracks(entries, mode = 'workout') {
       t = {
         key,
         group,
+        sourceKind: entry.sourceKind ?? null,
         sourceWorkoutId: entry.sourceWorkoutId,
         sourceWorkoutDaySlug: entry.sourceWorkoutDaySlug ?? null,
         sourceWorkoutDay: entry.sourceWorkoutDay ?? null,
