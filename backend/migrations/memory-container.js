@@ -1,5 +1,5 @@
 // An in-memory stand-in for the Cosmos SDK's container, supporting only the query
-// shapes the migrations actually use.
+// shapes the migrations and the exercise route tests actually use.
 //
 // It exists so migrations can be run against a copy of real data without writing
 // anything: the dry run uses it to show what would change and to prove that pending
@@ -23,6 +23,7 @@ export function memoryContainer(documents) {
 
     if (sql.includes('c.type = @type') && doc.type !== p['@type']) return false;
     if (sql.includes('c.id = @id') && doc.id !== p['@id']) return false;
+    if (sql.includes('c.daySlug = @daySlug') && doc.daySlug !== p['@daySlug']) return false;
     if (sql.includes('c.userId = @userId') && doc.userId !== p['@userId']) return false;
     if (sql.includes('c.active = true') && doc.active !== true) return false;
     if (sql.includes('NOT IS_DEFINED(c.daySlug)') && doc.daySlug !== undefined) return false;

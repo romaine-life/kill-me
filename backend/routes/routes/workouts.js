@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { errorText, log } from '../../log.js';
 import { ExerciseDefaultError, withNewExerciseDefault } from './exercise-defaults.js';
+import { ExerciseEditError, findNameOnDay, withExerciseEdits } from './exercise-edits.js';
 
 /**
  * The workout model, exercises, logged workouts, and current-day tracking.
@@ -12,7 +13,7 @@ import { ExerciseDefaultError, withNewExerciseDefault } from './exercise-default
  * Public endpoints (no auth):
  *   GET /api/workout-model
  *   GET /api/workout-days/:daySlug
- *   GET /api/exercises
+ *   GET /api/exercises (?includeRemoved=true adds the ones taken off their day)
  *   GET /api/exercises/day/:daySlug
  *   GET /api/logged-workouts
  *   GET /api/current-day
@@ -23,7 +24,10 @@ import { ExerciseDefaultError, withNewExerciseDefault } from './exercise-default
  *   DELETE /api/logged-workouts/:id
  *   PUT    /api/current-day
  *   POST   /api/exercises
+ *   PUT    /api/exercises/:id
  *   PUT    /api/exercises/:id/default
+ *   DELETE /api/exercises/:id          takes it off its day; the document is kept
+ *   POST   /api/exercises/:id/restore  puts it back with the settings it had
  */
 export function createWorkoutRoutes({ container, requireAuth, requireAdmin }) {
   const router = Router();
@@ -62,6 +66,32 @@ export function createWorkoutRoutes({ container, requireAuth, requireAdmin }) {
       knownDays: model.days.map((day) => day.slug)
     });
 
+  async function exercisesOnDay(daySlug) {
+    const { resources } = await container.items
+      .query({
+        query: 'SELECT * FROM c WHERE c.type = @type AND c.daySlug = @daySlug',
+        parameters: [
+          { name: '@type', value: 'exercise' },
+          { name: '@daySlug', value: daySlug }
+        ]
+      })
+      .fetchAll();
+    return resources;
+  }
+
+  async function exerciseById(id) {
+    const { resources } = await container.items
+      .query({
+        query: 'SELECT * FROM c WHERE c.id = @id AND c.type = @type',
+        parameters: [
+          { name: '@id', value: id },
+          { name: '@type', value: 'exercise' }
+        ]
+      })
+      .fetchAll();
+    return resources[0] ?? null;
+  }
+
   // The whole cycle in one call — days, order, names, focus, safety notes.
   router.get('/api/workout-model', async (req, res) => {
     try {
@@ -93,7 +123,8 @@ export function createWorkoutRoutes({ container, requireAuth, requireAdmin }) {
           parameters: [{ name: '@type', value: 'exercise' }]
         })
         .fetchAll();
-      res.json({ exercises });
+      const includeRemoved = req.query.includeRemoved === 'true';
+      res.json({ exercises: exercises.filter((entry) => includeRemoved || !entry.removedAt) });
     } catch (error) {
       log.error('fetching all exercises failed', { error: errorText(error) });
       res.status(500).json({ error: 'Failed to fetch exercises', message: error.message });
@@ -106,17 +137,8 @@ export function createWorkoutRoutes({ container, requireAuth, requireAdmin }) {
       const day = findDay(model, req.params.daySlug);
       if (!day) return unknownDay(res, model, req.params.daySlug);
 
-      const { resources: exercises } = await container.items
-        .query({
-          query: 'SELECT * FROM c WHERE c.type = @type AND c.daySlug = @daySlug',
-          parameters: [
-            { name: '@type', value: 'exercise' },
-            { name: '@daySlug', value: day.slug }
-          ]
-        })
-        .fetchAll();
-
-      res.json({ exercises });
+      const exercises = await exercisesOnDay(day.slug);
+      res.json({ exercises: exercises.filter((entry) => !entry.removedAt) });
     } catch (error) {
       log.error('fetching exercises failed', { error: errorText(error) });
       res.status(500).json({ error: 'Failed to fetch exercises', message: error.message });
@@ -347,8 +369,18 @@ export function createWorkoutRoutes({ container, requireAuth, requireAdmin }) {
       const day = findDay(model, daySlug);
       if (!day) return unknownDay(res, model, daySlug);
 
+      const onDay = await exercisesOnDay(day.slug);
+      if (findNameOnDay(onDay, name)) {
+        return res.status(409).json({ error: `"${name}" is already on ${day.name}.` });
+      }
+      // The id comes from the name it was created with. A renamed exercise still holds
+      // its old one, so a new exercise by that old name must not overwrite it.
+      const baseId = `exercise-${day.slug}-${name.toLowerCase().replace(/[^a-z0-9]/g, '-')}`;
+      const holder = onDay.find((entry) => entry.id === baseId);
+      const free = !holder || (holder.removedAt && holder.name === name);
+
       const exerciseDoc = {
-        id: `exercise-${day.slug}-${name.toLowerCase().replace(/[^a-z0-9]/g, '-')}`,
+        id: free ? baseId : `${baseId}-${Date.now()}`,
         type: 'exercise',
         userId: 'shared',
         daySlug: day.slug,
@@ -373,27 +405,69 @@ export function createWorkoutRoutes({ container, requireAuth, requireAdmin }) {
     }
   });
 
+  router.put('/api/exercises/:id', requireAuth, requireAdmin, async (req, res) => {
+    try {
+      const exercise = await exerciseById(req.params.id);
+      if (!exercise) return res.status(404).json({ error: 'Exercise not found' });
+
+      const updated = withExerciseEdits(exercise, req.body);
+      if (findNameOnDay(await exercisesOnDay(exercise.daySlug), updated.name, exercise.id)) {
+        return res.status(409).json({ error: `"${updated.name}" is already on that day.` });
+      }
+
+      const { resource } = await container.item(updated.id, updated.userId).replace(updated);
+      res.json({ exercise: resource });
+    } catch (error) {
+      if (error instanceof ExerciseEditError) return res.status(400).json({ error: error.message });
+      log.error('editing exercise failed', { error: errorText(error) });
+      res.status(500).json({ error: 'Failed to edit exercise', message: error.message });
+    }
+  });
+
+  // Taking an exercise off its day hides it from the day and the library but keeps the
+  // document, so putting it back restores its variations, weights and cable settings.
+  router.delete('/api/exercises/:id', requireAuth, requireAdmin, async (req, res) => {
+    try {
+      const exercise = await exerciseById(req.params.id);
+      if (!exercise) return res.status(404).json({ error: 'Exercise not found' });
+
+      const { resource } = await container
+        .item(exercise.id, exercise.userId)
+        .replace({ ...exercise, removedAt: exercise.removedAt ?? new Date().toISOString() });
+      res.json({ exercise: resource });
+    } catch (error) {
+      log.error('removing exercise failed', { error: errorText(error) });
+      res.status(500).json({ error: 'Failed to remove exercise', message: error.message });
+    }
+  });
+
+  router.post('/api/exercises/:id/restore', requireAuth, requireAdmin, async (req, res) => {
+    try {
+      const exercise = await exerciseById(req.params.id);
+      if (!exercise) return res.status(404).json({ error: 'Exercise not found' });
+      if (findNameOnDay(await exercisesOnDay(exercise.daySlug), exercise.name, exercise.id)) {
+        return res.status(409).json({ error: `"${exercise.name}" is already on that day.` });
+      }
+
+      const { removedAt: _removedAt, ...restored } = exercise;
+      const { resource } = await container.item(exercise.id, exercise.userId).replace(restored);
+      res.json({ exercise: resource });
+    } catch (error) {
+      log.error('restoring exercise failed', { error: errorText(error) });
+      res.status(500).json({ error: 'Failed to restore exercise', message: error.message });
+    }
+  });
+
   // Promote one variation and its just-entered workout values to the defaults
   // used the next time this exercise is logged. Historical workouts are separate
   // documents and are deliberately untouched.
   router.put('/api/exercises/:id/default', requireAuth, requireAdmin, async (req, res) => {
     try {
-      const { resources } = await container.items
-        .query({
-          query: 'SELECT * FROM c WHERE c.id = @id AND c.type = @type',
-          parameters: [
-            { name: '@id', value: req.params.id },
-            { name: '@type', value: 'exercise' },
-          ],
-        })
-        .fetchAll();
-
-      if (resources.length === 0) {
-        return res.status(404).json({ error: 'Exercise not found' });
-      }
+      const exercise = await exerciseById(req.params.id);
+      if (!exercise) return res.status(404).json({ error: 'Exercise not found' });
 
       const updated = withNewExerciseDefault(
-        resources[0],
+        exercise,
         req.body.variationName,
         req.body.values,
       );

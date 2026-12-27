@@ -280,6 +280,7 @@ function ExerciseRow({ exercise, number, accent }) {
     exercise.weight != null && exercise.weight !== '' ? ['Weight', `${exercise.weight} lb`] : null,
     ...weights.map((entry) => [entry.label || entry.key, `${entry.value} lb`]),
     exercise.inclineDegrees != null && exercise.inclineDegrees !== '' ? ['Incline', `${exercise.inclineDegrees}°`] : null,
+    exercise.cableSetting ? ['Notches', exercise.cableSetting] : null,
     exercise.sets != null ? ['Sets', exercise.sets] : null,
     exercise.reps != null ? ['Reps', exercise.reps] : null,
   ].filter(Boolean);

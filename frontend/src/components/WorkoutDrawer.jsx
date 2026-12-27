@@ -20,6 +20,8 @@ import { getTotalDuration, buildWalkIntervals, isSteadySession, isWalkAtDefault 
 import { CARDIO_CONFIG, cardioColor } from '../utils/cardioConfig.js';
 import { stepCount, countOrTarget } from '../utils/stepCount.js';
 import { getDefaultVariation, isAlreadyDefault } from '../utils/exerciseDefault.js';
+import { usesCable } from '../utils/cableSetting.js';
+import { CableNotches } from './CableNotches.jsx';
 import { MassageForm } from './MassageForm.jsx';
 
 // −/+ buttons under a reps or sets field, so a count can be kept during the
@@ -988,7 +990,7 @@ export function LogTab({
                                 {(selectedVar.targetWeight != null || selectedVar.weightFields?.length > 0 || selectedVar.targetInclineDegrees != null || selectedVar.targetReps != null || selectedVar.targetSets != null || selectedVar.cableSetting) && (
                                   <div className="flex flex-wrap gap-x-3 gap-y-1 text-sm text-slate-400 mb-3">
                                     {selectedVar.cableSetting && (
-                                      <span className="text-amber-400">Cable: {selectedVar.cableSetting}</span>
+                                      <span className="text-amber-400">Notches: {selectedVar.cableSetting}</span>
                                     )}
                                     {selectedVar.targetWeight != null && (
                                       <span>Target: {selectedVar.targetWeight} lbs</span>
@@ -1017,17 +1019,11 @@ export function LogTab({
                             const selectedVar = vars.find(v => v.name === exercise.variation) || getDefaultVariation(exDef || {});
                             return (
                             <div className="space-y-2">
-                              {Object.hasOwn(selectedVar, 'cableSetting') && (
-                                <div className="flex items-center gap-2">
-                                  <span className="text-xs text-slate-400 font-bold uppercase tracking-wide whitespace-nowrap">Cable</span>
-                                  <input
-                                    type="text"
-                                    placeholder="e.g. 11/2"
-                                    value={exercise.cableSetting}
-                                    onChange={(e) => updateExercise(idx, 'cableSetting', e.target.value)}
-                                    className="w-24 bg-slate-800 border border-slate-600 rounded px-3 py-2 text-slate-200 placeholder-slate-500 focus:outline-none focus:border-cyan-500 text-sm"
-                                  />
-                                </div>
+                              {(usesCable(exDef?.equipment) || selectedVar.cableSetting || exercise.cableSetting) && (
+                                <CableNotches
+                                  value={exercise.cableSetting}
+                                  onChange={(value) => updateExercise(idx, 'cableSetting', value)}
+                                />
                               )}
                               {selectedVar.weightFields?.length > 0 && (
                                 <div className="grid grid-cols-2 gap-2">

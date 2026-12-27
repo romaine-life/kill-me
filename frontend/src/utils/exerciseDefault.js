@@ -47,8 +47,5 @@ export function isAlreadyDefault(definition, row) {
   }
   if (!sameText(row.reps, current.targetReps)) return false;
   if (!sameNumber(countOrTarget(row.sets, row.targetSets), current.targetSets)) return false;
-  if (Object.hasOwn(current, 'cableSetting') && !sameText(row.cableSetting, current.cableSetting)) {
-    return false;
-  }
-  return true;
+  return sameText(row.cableSetting, current.cableSetting);
 }

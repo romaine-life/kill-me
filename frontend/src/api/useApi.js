@@ -11,7 +11,8 @@ const api = Object.freeze({
   fetchCurrentDay: () => apiFetch('/api/current-day'),
   fetchWorkoutDay: (daySlug) => apiFetch(`/api/workout-days/${daySlug}`),
   fetchExercises: (daySlug) => apiFetch(`/api/exercises/day/${daySlug}`),
-  fetchAllExercises: () => apiFetch('/api/exercises'),
+  // Includes exercises taken off their day (removedAt), so they can be put back.
+  fetchAllExercises: () => apiFetch('/api/exercises?includeRemoved=true'),
   fetchWorkouts: () => apiFetch('/api/logged-workouts'),
   fetchSoreness: () => apiFetch('/api/soreness'),
   fetchCardioSessions: () => apiFetch('/api/cardio-sessions'),

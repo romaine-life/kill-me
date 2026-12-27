@@ -74,7 +74,8 @@ export function withNewExerciseDefault(exercise, variationName, values) {
     if (values.sets !== undefined) {
       updated.targetSets = nullableNumber(values.sets, 'sets');
     }
-    if (values.cableSetting !== undefined && Object.hasOwn(variation, 'cableSetting')) {
+    // An exercise added from the app has no cable setting until the first one is saved.
+    if (values.cableSetting !== undefined && (values.cableSetting || Object.hasOwn(variation, 'cableSetting'))) {
       updated.cableSetting = values.cableSetting === null ? '' : String(values.cableSetting);
     }
 

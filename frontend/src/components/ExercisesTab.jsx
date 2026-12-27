@@ -7,7 +7,7 @@
 
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { motion } from 'framer-motion';
-import { ChevronLeft, ChevronRight, ChevronDown, Plus, Copy, X, Search } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ChevronDown, Pencil, Plus, Copy, Trash2, X, Search } from 'lucide-react';
 import { apiFetch } from '../api/client.js';
 import { useApi } from '../api/useApi.js';
 import { logEvent, namesOf } from '../api/events.js';
@@ -16,6 +16,9 @@ import { AnatomyDiagram } from './AnatomyDiagrams.jsx';
 import { ExercisePose } from './ExercisePoses.jsx';
 import { colors } from '../colors.js';
 import { searchMatch } from '../utils/exerciseSearch.js';
+import { usesCable } from '../utils/cableSetting.js';
+import { CableNotches } from './CableNotches.jsx';
+import { ExerciseEditor } from './ExerciseEditor.jsx';
 
 // Map exercise tags to anatomy diagram muscle groups.
 // Tags that don't map to a diagram group are skipped (e.g. "compound", "press").
@@ -70,6 +73,18 @@ function collectAllTags(exercises) {
   return [...tagSet].sort();
 }
 
+const NEW_EXERCISE = {
+  name: '', equipment: '', notes: '', variation: 'Standard', cableSetting: '', targetWeight: '', targetReps: '', targetSets: '', tags: '',
+};
+
+// How a new exercise is done. One-sided work is a variation, as across the library,
+// so a two-arm version can sit beside it later.
+const NEW_VARIATIONS = [
+  ['Standard', 'Both sides together'],
+  ['Single Arm', 'One arm at a time'],
+  ['Single Leg', 'One leg at a time'],
+];
+
 // The picker value for typing a new equipment name; no real equipment is called this.
 const OTHER_EQUIPMENT = '__other__';
 
@@ -101,6 +116,11 @@ const exerciseKey = (e) => e.id || `${e.daySlug}-${e.name}`;
 
 export function ExercisesTab({ currentDay, isAdmin, initialDay, initialExercise }) {
   const [allExercises, setAllExercises] = useState([]);
+  // Taken off their day: out of every list here except "Add existing".
+  const [removedExercises, setRemovedExercises] = useState([]);
+  const [editingKey, setEditingKey] = useState(null);
+  const [confirmRemoveKey, setConfirmRemoveKey] = useState(null);
+  const [actionError, setActionError] = useState('');
   const [loading, setLoading] = useState(true);
   // The exercise on screen, by identity: a filter change keeps it while it still matches.
   const [selectedKey, setSelectedKey] = useState(null);
@@ -142,17 +162,20 @@ export function ExercisesTab({ currentDay, isAdmin, initialDay, initialExercise 
 
   // New exercise form
   const [showNewForm, setShowNewForm] = useState(false);
-  const [newExercise, setNewExercise] = useState({
-    name: '', equipment: '', notes: '', targetWeight: '', targetReps: '', targetSets: '', tags: '',
-  });
+  const [newExercise, setNewExercise] = useState(NEW_EXERCISE);
+
+  const loadExercises = useCallback(async () => {
+    const all = (await fetchAllExercises()).exercises || [];
+    setAllExercises(all.filter(e => !e.removedAt));
+    setRemovedExercises(all.filter(e => e.removedAt));
+  }, [fetchAllExercises]);
 
   // Fetch all exercises on mount
   useEffect(() => {
     const load = async () => {
       setLoading(true);
       try {
-        const data = await fetchAllExercises();
-        setAllExercises(data.exercises || []);
+        await loadExercises();
       } catch (error) {
         console.error('Error fetching all exercises:', error);
       } finally {
@@ -160,7 +183,7 @@ export function ExercisesTab({ currentDay, isAdmin, initialDay, initialExercise 
       }
     };
     load();
-  }, [fetchAllExercises]);
+  }, [loadExercises]);
 
   const allTags = useMemo(() => collectAllTags(allExercises), [allExercises]);
   // Every equipment value already in the library, for the new-exercise picker.
@@ -212,7 +235,11 @@ export function ExercisesTab({ currentDay, isAdmin, initialDay, initialExercise 
     const namesOnTargetDay = new Set(
       allExercises.filter(e => e.daySlug === addTargetDay).map(e => e.name)
     );
-    let result = allExercises.filter(e => !namesOnTargetDay.has(e.name));
+    // One removed from this very day comes first, so it returns with its own settings.
+    const removedHere = removedExercises.filter(e => e.daySlug === addTargetDay);
+    const removedElsewhere = removedExercises.filter(e => e.daySlug !== addTargetDay);
+    let result = [...removedHere, ...allExercises, ...removedElsewhere]
+      .filter(e => !namesOnTargetDay.has(e.name));
     if (addSearchText.trim()) {
       const q = addSearchText.toLowerCase();
       result = result.filter(e =>
@@ -228,7 +255,7 @@ export function ExercisesTab({ currentDay, isAdmin, initialDay, initialExercise 
       seen.add(e.name);
       return true;
     });
-  }, [allExercises, addTargetDay, addSearchText]);
+  }, [allExercises, removedExercises, addTargetDay, addSearchText]);
 
   const exercise = filteredExercises[currentIndex];
 
@@ -335,9 +362,12 @@ export function ExercisesTab({ currentDay, isAdmin, initialDay, initialExercise 
 
   const handleAddExisting = async (sourceExercise) => {
     setAdding(true);
+    setActionError('');
     try {
       const defaultVar = getDefaultVariation(sourceExercise);
-      await apiFetch('/api/exercises', {
+      if (sourceExercise.removedAt && sourceExercise.daySlug === addTargetDay) {
+        await apiFetch(`/api/exercises/${encodeURIComponent(sourceExercise.id)}/restore`, { method: 'POST' });
+      } else await apiFetch('/api/exercises', {
         method: 'POST',
         body: JSON.stringify({
           daySlug: addTargetDay,
@@ -353,19 +383,35 @@ export function ExercisesTab({ currentDay, isAdmin, initialDay, initialExercise 
             targetInclineDegrees: defaultVar.targetInclineDegrees ?? null,
             targetReps: defaultVar.targetReps ?? null,
             targetSets: defaultVar.targetSets ?? null,
+            cableSetting: defaultVar.cableSetting || undefined,
           }],
         }),
       });
-      // Refetch all exercises
-      const data = await fetchAllExercises();
-      setAllExercises(data.exercises || []);
+      await loadExercises();
       setShowAddExisting(false);
       setAddSearchText('');
       logEvent('exercises', 'add-existing', { name: sourceExercise.name, day: addTargetDay, ok: true });
     } catch (error) {
       logEvent('exercises', 'add-existing', { name: sourceExercise.name, day: addTargetDay, ok: false, error: String(error?.message ?? error) });
       console.error('Error adding existing exercise:', error);
+      setActionError(`Could not add ${sourceExercise.name}: ${error?.message ?? error}`);
     } finally {
+      setAdding(false);
+    }
+  };
+
+  const handleRemove = async (target) => {
+    setAdding(true);
+    setActionError('');
+    try {
+      await apiFetch(`/api/exercises/${encodeURIComponent(target.id)}`, { method: 'DELETE' });
+      await loadExercises();
+      logEvent('exercises', 'remove', { name: target.name, day: target.daySlug, ok: true });
+    } catch (error) {
+      logEvent('exercises', 'remove', { name: target.name, day: target.daySlug, ok: false, error: String(error?.message ?? error) });
+      setActionError(`Could not remove ${target.name}: ${error?.message ?? error}`);
+    } finally {
+      setConfirmRemoveKey(null);
       setAdding(false);
     }
   };
@@ -373,6 +419,7 @@ export function ExercisesTab({ currentDay, isAdmin, initialDay, initialExercise 
   const handleAddNew = async () => {
     if (!newExercise.name.trim()) return;
     setAdding(true);
+    setActionError('');
     try {
       const tags = newExercise.tags
         ? newExercise.tags.split(',').map(t => t.trim().toLowerCase()).filter(Boolean)
@@ -386,23 +433,24 @@ export function ExercisesTab({ currentDay, isAdmin, initialDay, initialExercise 
           notes: newExercise.notes.trim(),
           tags,
           variations: [{
-            name: 'Standard',
+            name: newExercise.variation,
             default: true,
+            cableSetting: (usesCable(newExercise.equipment) && newExercise.cableSetting) || undefined,
             targetWeight: newExercise.targetWeight ? Number(newExercise.targetWeight) : null,
             targetReps: newExercise.targetReps || null,
             targetSets: newExercise.targetSets ? Number(newExercise.targetSets) : null,
           }],
         }),
       });
-      const data = await fetchAllExercises();
-      setAllExercises(data.exercises || []);
+      await loadExercises();
       setShowNewForm(false);
-      setNewExercise({ name: '', equipment: '', notes: '', targetWeight: '', targetReps: '', targetSets: '', tags: '' });
+      setNewExercise(NEW_EXERCISE);
       setCustomEquipment(false);
       logEvent('exercises', 'add-new', { name: newExercise.name.trim(), day: newTargetDay, tags: tags.join(','), ok: true });
     } catch (error) {
       logEvent('exercises', 'add-new', { name: newExercise.name.trim(), day: newTargetDay, ok: false, error: String(error?.message ?? error) });
       console.error('Error adding new exercise:', error);
+      setActionError(`Could not add ${newExercise.name.trim()}: ${error?.message ?? error}`);
     } finally {
       setAdding(false);
     }
@@ -601,8 +649,46 @@ export function ExercisesTab({ currentDay, isAdmin, initialDay, initialExercise 
                       {dayConfig?.name}
                     </span>
                   </div>
+                  {isAdmin && editingKey !== exerciseKey(exercise) && (
+                    <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                      <button
+                        onClick={() => { setEditingKey(exerciseKey(exercise)); setConfirmRemoveKey(null); }}
+                        style={styles.cardBtn}
+                      >
+                        <Pencil size={14} /> Edit
+                      </button>
+                      <button
+                        onClick={() => setConfirmRemoveKey(exerciseKey(exercise))}
+                        style={styles.cardBtn}
+                      >
+                        <Trash2 size={14} /> Remove
+                      </button>
+                    </div>
+                  )}
                 </div>
 
+                {confirmRemoveKey === exerciseKey(exercise) && (
+                  <div style={styles.confirmRemove}>
+                    <p style={{ margin: 0 }}>
+                      Remove {exercise.name} from Day {dayConfig?.number}? Past workouts keep it, and
+                      Add Existing to Day brings it back with these settings.
+                    </p>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <button onClick={() => handleRemove(exercise)} disabled={adding} style={{ ...styles.cardBtn, borderColor: colors.accent.red, color: colors.accent.red }}>
+                        {adding ? 'Removing...' : `Remove from Day ${dayConfig?.number}`}
+                      </button>
+                      <button onClick={() => setConfirmRemoveKey(null)} disabled={adding} style={styles.cardBtn}>Keep</button>
+                    </div>
+                  </div>
+                )}
+
+                {isAdmin && editingKey === exerciseKey(exercise) ? (
+                  <ExerciseEditor
+                    exercise={exercise}
+                    onSaved={async () => { await loadExercises(); setEditingKey(null); }}
+                    onCancel={() => setEditingKey(null)}
+                  />
+                ) : (<>
                 <h3 style={styles.exerciseName}>{exercise.name}</h3>
 
                 {exercise.equipment && (
@@ -670,8 +756,8 @@ export function ExercisesTab({ currentDay, isAdmin, initialDay, initialExercise 
                           {v.targetSets != null && (
                             <span style={styles.targetChip}>{v.targetSets} sets</span>
                           )}
-                          {v.cableSetting != null && (
-                            <span style={styles.targetChip}>Cable: {v.cableSetting || '—'}</span>
+                          {v.cableSetting && (
+                            <span style={styles.targetChip}>Notches: {v.cableSetting}</span>
                           )}
                         </div>
                       </div>
@@ -692,6 +778,7 @@ export function ExercisesTab({ currentDay, isAdmin, initialDay, initialExercise 
                     </div>
                   </div>
                 )}
+                </>)}
               </motion.div>
           </div>
         </div>
@@ -700,6 +787,7 @@ export function ExercisesTab({ currentDay, isAdmin, initialDay, initialExercise 
       {/* ── Admin actions ── */}
       {isAdmin && (
         <div style={styles.adminActions}>
+          {actionError && <p role="alert" style={{ color: colors.accent.red, fontSize: 13 }}>{actionError}</p>}
           {!showAddExisting && !showNewForm && (
             <div style={{ display: 'flex', gap: 8 }}>
               <button
@@ -784,7 +872,7 @@ export function ExercisesTab({ currentDay, isAdmin, initialDay, initialExercise 
                             ({ex.equipment})
                           </span>
                         )}
-                        <span style={styles.fromDayBadge}>Day {getDayInfo(ex.daySlug)?.number ?? '—'}</span>
+                        <span style={styles.fromDayBadge}>Day {getDayInfo(ex.daySlug)?.number ?? '—'}{ex.removedAt ? ' (removed)' : ''}</span>
                       </div>
                       <button
                         onClick={() => handleAddExisting(ex)}
@@ -874,6 +962,24 @@ export function ExercisesTab({ currentDay, isAdmin, initialDay, initialExercise 
                   style={styles.input}
                   autoFocus
                 />
+              )}
+              <select
+                aria-label="Arms or legs"
+                value={newExercise.variation}
+                onChange={e => setNewExercise(prev => ({ ...prev, variation: e.target.value }))}
+                style={{ ...styles.input, cursor: 'pointer' }}
+              >
+                {NEW_VARIATIONS.map(([value, label]) => (
+                  <option key={value} value={value} style={styles.option}>{label}</option>
+                ))}
+              </select>
+              {usesCable(newExercise.equipment) && (
+                <div style={{ marginBottom: 8 }}>
+                  <CableNotches
+                    value={newExercise.cableSetting}
+                    onChange={value => setNewExercise(prev => ({ ...prev, cableSetting: value }))}
+                  />
+                </div>
               )}
               <input
                 type="text"
@@ -1191,6 +1297,8 @@ const styles = {
   },
   cardHeader: {
     display: 'flex',
+    flexWrap: 'wrap',
+    gap: 8,
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: 8,
@@ -1207,6 +1315,32 @@ const styles = {
     fontWeight: 400,
     marginLeft: 8,
     textTransform: 'none',
+  },
+  cardBtn: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 5,
+    minHeight: 36,
+    padding: '6px 12px',
+    borderRadius: 8,
+    border: `1px solid ${colors.border.strong}`,
+    background: 'transparent',
+    color: colors.text.secondary,
+    fontSize: 12,
+    fontWeight: 600,
+    cursor: 'pointer',
+  },
+  confirmRemove: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 10,
+    padding: 12,
+    marginBottom: 8,
+    borderRadius: 10,
+    border: `1px solid ${colors.accent.red}`,
+    color: colors.text.secondary,
+    fontSize: 13,
+    lineHeight: 1.5,
   },
   exerciseName: {
     fontSize: 28,
@@ -1386,6 +1520,7 @@ const styles = {
     borderBottom: `1px solid ${colors.border.subtle}`,
   },
   fromDayBadge: {
+    whiteSpace: 'nowrap',
     fontSize: 10,
     fontWeight: 600,
     color: colors.accent.cyan,
