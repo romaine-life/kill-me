@@ -21,13 +21,10 @@ change itself, by hand. Once the change works:
 
 1. Run the backend's and frontend's tests and lint (Development, below); fix any failure.
 2. Land it straight on main: rebase on origin/main, `git push origin HEAD:main`.
-3. Release it by hand as nelsong6/home-cluster's README says, "A web image by hand", for an
-   app on AKS: `image/make.sh romaine-life/kill-me main vX.Y.Z aks` (one past the newest tag)
-   builds and self-tests the image, then waits for Nelson to press Connect on a Tailscale link
-   so AKS can fetch it. Then pin the image, version and release date in `k8s/values.yaml`, push
-   that to main, and tag the built commit. For v1.5.23, the first release from Linux, Nelson had
-   the session push the built image to romainecr with this PC's `az` sign-in instead of the
-   Tailscale handover. That was for that release: ask before using that sign-in again.
+3. Release it: `scripts/release.sh`, run in the background (about four minutes). It builds and
+   self-tests the image on the home cluster, pushes it to romainecr with this PC's `az` sign-in,
+   pins it in `k8s/values.yaml`, tags the commit and waits for the site to run it. Don't ask
+   Nelson first, for the release or for that sign-in ("no ask, just do", 2026-12-26).
 4. Check the release you made is what `/api/version` shows, and the change itself live.
 
 ## The 17-Day Synergy System
@@ -201,8 +198,8 @@ distinguished by a `type` field:
 | Type | Purpose | Key fields |
 | ---- | ------- | ---------- |
 | `workout-model` | One generation of the cycle. Exactly one is `active`; retired ones stay so old logs still resolve | `version`, `name`, `active`, `days[]` (`{slug, number, name, focus, description, muscleGroups, safetyNotes}`) |
-| `exercise` | Exercise library entries per day | `daySlug`, `dayNumber`, `name`, `equipment`, `tags[]`, `variations[]` (`{name, default, targetWeight/Reps/Sets, weightFields[]?, targetInclineDegrees?, cableSetting?}`), `removedAt?`. One-arm or one-leg work is a variation (`Single Arm`, `Single Leg`), not a separate exercise. `cableSetting` is the cable machine's notches as text, `12V/2H`. An exercise removed from its day keeps its document, with `removedAt`, so it can be put back |
-| `logged-workout` | A completed workout session | `userId`, `daySlug`, `dayNumber`, `dayName`, `modelVersion`, `date`, `time` (HH:MM, nullable), `mode` (quick/detailed), `exercises[]` (`{name, variation, weight, weights[]?, inclineDegrees?, cableSetting?, reps, sets}`; multi-load movements use labelled `{key, label, value}` weight entries) |
+| `exercise` | Exercise library entries per day | `daySlug`, `dayNumber`, `name`, `equipment`, `tags[]`, `variations[]` (`{name, default, targetWeight/Reps/Sets, weightFields[]?, targetInclineDegrees?, cableSetting?}`), `savedNotes[]?`, `removedAt?`. `savedNotes` are the notes logged with it, newest first, offered as choices the next time. One-arm or one-leg work is a variation (`Single Arm`, `Single Leg`), not a separate exercise. `cableSetting` is the cable machine's notches as text, `12V/2H`; a notch may be words. An exercise removed from its day keeps its document, with `removedAt`, so it can be put back |
+| `logged-workout` | A completed workout session | `userId`, `daySlug`, `dayNumber`, `dayName`, `modelVersion`, `date`, `time` (HH:MM, nullable), `mode` (quick/detailed), `exercises[]` (`{name, variation, weight, weights[]?, inclineDegrees?, cableSetting?, notes?, reps, sets}`; multi-load movements use labelled `{key, label, value}` weight entries) |
 | `schema-migration` | Record that a migration ran. Its existence is what stops it running again | `version`, `name`, `appliedAt`, `durationMs` |
 | `cardio-session` | A completed cardio session | `userId`, `date`, `time` (HH:MM, nullable), `activity` (treadmill/bike), `durationMinutes`, `treadmill{}`, `bike{}`. A steady walk is a treadmill session with a single `walk` interval — not its own activity |
 | `cardio-template` | Shared treadmill template (library) | `userId` (`shared`), `templateId`, `name`, `description`, `activity`, `intervals[]` (`{type, speedMph, durationMinutes}`), `sortOrder`, `steady`. A `steady` template (the walk) has its pace entered per session, and the document holds the default — logging with "this is the new default" writes the entered values back to it, exactly as an exercise definition holds a strength default |

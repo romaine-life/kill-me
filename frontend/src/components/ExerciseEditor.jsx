@@ -12,6 +12,7 @@ const QUICK_VARIATIONS = ['Single Arm', 'Single Leg'];
 export function ExerciseEditor({ exercise, onSaved, onCancel }) {
   const [name, setName] = useState(exercise.name);
   const [notes, setNotes] = useState(exercise.notes || '');
+  const [savedNotes, setSavedNotes] = useState(exercise.savedNotes || []);
   const [variations, setVariations] = useState(() => {
     const list = exercise.variations?.length ? exercise.variations : [{ name: 'Standard' }];
     const defaultIndex = Math.max(0, list.findIndex((v) => v.default));
@@ -50,7 +51,7 @@ export function ExerciseEditor({ exercise, onSaved, onCancel }) {
     try {
       await apiFetch(`/api/exercises/${encodeURIComponent(exercise.id)}`, {
         method: 'PUT',
-        body: JSON.stringify({ name, notes, variations }),
+        body: JSON.stringify({ name, notes, savedNotes, variations }),
       });
       await onSaved();
     } catch (err) {
@@ -65,6 +66,24 @@ export function ExerciseEditor({ exercise, onSaved, onCancel }) {
     <div style={styles.editor}>
       <Field label="Name" value={name} onChange={setName} />
       <Field label="Notes" value={notes} onChange={setNotes} />
+      {savedNotes.length > 0 && (
+        <div>
+          <div style={styles.label}>Saved notes to pick from when logging</div>
+          {savedNotes.map((note) => (
+            <div key={note} style={styles.savedNote}>
+              <span style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>{note}</span>
+              <button
+                type="button"
+                onClick={() => setSavedNotes((prev) => prev.filter((entry) => entry !== note))}
+                aria-label={`Delete saved note ${note}`}
+                style={styles.iconBtn}
+              >
+                <Trash2 size={16} />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
 
       {variations.map((v, i) => (
         <fieldset key={i} style={{ ...styles.variation, ...(v.default ? styles.variationDefault : {}) }}>
@@ -171,6 +190,7 @@ const styles = {
     border: `1px solid ${colors.border.strong}`,
     borderRadius: 8,
   },
+  savedNote: { display: 'flex', alignItems: 'center', gap: 8, marginTop: 6, fontSize: 14, color: colors.text.primary },
   variation: {
     display: 'flex',
     flexDirection: 'column',

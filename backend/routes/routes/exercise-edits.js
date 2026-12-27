@@ -59,7 +59,7 @@ function editedVariation(input) {
 }
 
 /** A copy of the exercise with the given fields replaced; fields left out stay as they are. */
-export function withExerciseEdits(exercise, { name, notes, variations } = {}) {
+export function withExerciseEdits(exercise, { name, notes, savedNotes, variations } = {}) {
   const updated = { ...exercise };
 
   if (name !== undefined) {
@@ -67,6 +67,10 @@ export function withExerciseEdits(exercise, { name, notes, variations } = {}) {
     if (!updated.name) throw new ExerciseEditError('name is required');
   }
   if (notes !== undefined) updated.notes = text(notes, 'notes');
+  if (savedNotes !== undefined) {
+    if (!Array.isArray(savedNotes)) throw new ExerciseEditError('savedNotes must be a list');
+    updated.savedNotes = savedNotes.map((note) => text(note, 'a saved note')).filter(Boolean);
+  }
 
   if (variations !== undefined) {
     if (!Array.isArray(variations) || variations.length === 0) {

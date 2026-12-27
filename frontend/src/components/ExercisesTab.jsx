@@ -385,6 +385,7 @@ export function ExercisesTab({ currentDay, isAdmin, initialDay, initialExercise 
             targetSets: defaultVar.targetSets ?? null,
             cableSetting: defaultVar.cableSetting || undefined,
           }],
+          savedNotes: sourceExercise.savedNotes,
         }),
       });
       await loadExercises();

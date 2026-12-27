@@ -16,6 +16,12 @@ test('one notch alone, or none, is allowed', () => {
   assert.deepEqual(parseCableSetting(undefined), { vertical: '', horizontal: '' });
 });
 
+test('a notch can be words', () => {
+  const words = { vertical: '2nd to last', horizontal: '4' };
+  assert.equal(formatCableSetting(words), '2nd to last V/4H');
+  assert.deepEqual(parseCableSetting('2nd to last V/4H'), words);
+});
+
 test('any equipment with a cable has notches', () => {
   assert.ok(usesCable('Cable Machine'));
   assert.ok(usesCable('Dumbbells + Cable Machine'));

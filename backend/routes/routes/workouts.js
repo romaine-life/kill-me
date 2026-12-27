@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { errorText, log } from '../../log.js';
 import { ExerciseDefaultError, withNewExerciseDefault } from './exercise-defaults.js';
+import { withSavedNote } from './exercise-notes.js';
 import { ExerciseEditError, findNameOnDay, withExerciseEdits } from './exercise-edits.js';
 
 /**
@@ -90,6 +91,25 @@ export function createWorkoutRoutes({ container, requireAuth, requireAdmin }) {
       })
       .fetchAll();
     return resources[0] ?? null;
+  }
+
+  // Keep each note logged with an exercise on the exercise itself, to pick from next time.
+  // The workout is already saved by now, so a failure here is logged, not returned.
+  async function rememberNotes(daySlug, loggedExercises) {
+    const noted = (loggedExercises ?? []).filter((entry) => entry.notes);
+    if (noted.length === 0) return;
+    try {
+      const onDay = await exercisesOnDay(daySlug);
+      for (const entry of noted) {
+        const exercise = findNameOnDay(onDay, entry.name);
+        const savedNotes = exercise && withSavedNote(exercise.savedNotes, entry.notes);
+        if (savedNotes) {
+          await container.item(exercise.id, exercise.userId).replace({ ...exercise, savedNotes });
+        }
+      }
+    } catch (error) {
+      log.error('saving exercise notes failed', { error: errorText(error) });
+    }
   }
 
   // The whole cycle in one call — days, order, names, focus, safety notes.
@@ -218,6 +238,7 @@ export function createWorkoutRoutes({ container, requireAuth, requireAdmin }) {
       };
 
       const { resource } = await container.items.create(workoutDoc);
+      await rememberNotes(day.slug, workoutDoc.exercises);
 
       // Advance the pointer if this was the day you were on. The wrap comes from the
       // model's own length rather than a literal, so it follows the cycle.
@@ -302,6 +323,7 @@ export function createWorkoutRoutes({ container, requireAuth, requireAdmin }) {
       };
 
       const { resource } = await container.item(id, existing.userId).replace(updated);
+      await rememberNotes(updated.daySlug, updatedExercises);
       res.json({ workout: resource });
     } catch (error) {
       log.error('updating workout failed', { error: errorText(error) });
@@ -360,7 +382,7 @@ export function createWorkoutRoutes({ container, requireAuth, requireAdmin }) {
   router.post('/api/exercises', requireAuth, requireAdmin, async (req, res) => {
     try {
       const model = await activeModel();
-      const { daySlug, name, equipment, location, notes, variations, tags } = req.body;
+      const { daySlug, name, equipment, location, notes, savedNotes, variations, tags } = req.body;
 
       if (!daySlug || !name) {
         return res.status(400).json({ error: 'Missing required fields: daySlug and name' });
@@ -389,6 +411,7 @@ export function createWorkoutRoutes({ container, requireAuth, requireAdmin }) {
         equipment: equipment || '',
         location: location || '',
         notes: notes || '',
+        ...(Array.isArray(savedNotes) && { savedNotes }),
         tags: Array.isArray(tags) ? tags : [],
         variations:
           variations && variations.length > 0

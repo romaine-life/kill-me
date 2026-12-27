@@ -298,6 +298,7 @@ function ExerciseRow({ exercise, number, accent }) {
             {metrics.map(([label, value]) => <DetailField key={label} label={label} value={value} compact />)}
           </div>
         )}
+        {exercise.notes && <p style={styles.exerciseNotes}>{exercise.notes}</p>}
       </div>
     </div>
   );
@@ -621,6 +622,14 @@ const styles = {
   exerciseRow: { display: 'flex', alignItems: 'flex-start', gap: 12, padding: '14px 15px', borderRadius: 11, background: 'var(--bg-raised)', border: '1px solid var(--border-subtle)' },
   exerciseNumber: { width: 25, height: 25, display: 'grid', placeItems: 'center', borderRadius: 7, border: '1px solid', fontFamily: 'var(--font-mono)', fontSize: 11, fontWeight: 700, flexShrink: 0 },
   exerciseName: { color: 'var(--fg-primary)', fontSize: 14, fontWeight: 700 },
+  exerciseNotes: {
+    margin: '8px 0 0',
+    fontSize: 13,
+    lineHeight: 1.5,
+    color: colors.text.secondary,
+    whiteSpace: 'pre-wrap',
+    overflowWrap: 'anywhere',
+  },
   exerciseVariation: { marginTop: 2, color: 'var(--fg-muted)', fontSize: 11 },
   metricGrid: { display: 'flex', flexWrap: 'wrap', gap: 7, marginTop: 10 },
   metricGridLarge: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))', gap: 10 },

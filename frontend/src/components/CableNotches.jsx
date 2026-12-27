@@ -1,5 +1,6 @@
 // The two notch fields of a cable machine, used wherever a cable setting is entered.
 // The value is the saved text ("12V/2H"); see utils/cableSetting.js.
+import { useState } from 'react';
 import { colors } from '../colors.js';
 import { formatCableSetting, parseCableSetting } from '../utils/cableSetting.js';
 
@@ -9,7 +10,14 @@ const FIELDS = [
 ];
 
 export function CableNotches({ value, onChange }) {
-  const notches = parseCableSetting(value);
+  // Kept as typed, since the saved text drops a trailing space ("2nd " on the way to
+  // "2nd to last"). A value from outside, such as another variation's, replaces it.
+  const [typed, setTyped] = useState(() => parseCableSetting(value));
+  const notches = formatCableSetting(typed) === (value ?? '') ? typed : parseCableSetting(value);
+  const change = (next) => {
+    setTyped(next);
+    onChange(formatCableSetting(next));
+  };
   return (
     <div style={styles.row}>
       {FIELDS.map(([key, label]) => (
@@ -17,9 +25,8 @@ export function CableNotches({ value, onChange }) {
           {label}
           <input
             type="text"
-            inputMode="numeric"
             value={notches[key]}
-            onChange={(e) => onChange(formatCableSetting({ ...notches, [key]: e.target.value }))}
+            onChange={(e) => change({ ...notches, [key]: e.target.value })}
             style={styles.input}
           />
         </label>

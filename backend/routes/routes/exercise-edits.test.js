@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
 import migration from '../../migrations/010-cable-notches-from-notes.js';
+import fixes from '../../migrations/011-inverted-row-and-chest-press.js';
 import { memoryContainer } from '../../migrations/memory-container.js';
 import { ExerciseEditError, withExerciseEdits } from './exercise-edits.js';
 import { createWorkoutRoutes } from './workouts.js';
@@ -59,13 +60,14 @@ async function withApi(documents, run) {
   const container = {
     items: {
       ...memory.container.items,
+      create: async (doc) => { await memory.container.items.create(doc); return { resource: doc }; },
       upsert: async (doc) => { await memory.container.items.upsert(doc); return { resource: doc }; },
     },
     item: (id) => ({
       replace: async (doc) => { memory.store.set(id, structuredClone(doc)); return { resource: doc }; },
     }),
   };
-  const pass = (req, res, next) => next();
+  const pass = (req, res, next) => { req.user = { sub: 'nelson' }; next(); };
   const app = express();
   app.use(express.json());
   app.use(createWorkoutRoutes({ container, requireAuth: pass, requireAdmin: pass }));
@@ -103,6 +105,40 @@ test('adding never overwrites an exercise already on the day, even a renamed one
   assert.equal((await call('POST', '/api/exercises', { daySlug: 'pecs-mobility', name: 'Chest Press' })).status, 201);
   assert.deepEqual((await names(call, DAY)).sort(), ['Chest Press', 'Standing Chest Press']);
 }));
+
+test('every note logged can be picked next time, the latest first', () => withApi([press], async (call) => {
+  const logNote = async (notes) => (await call('POST', '/api/log-workout', {
+    daySlug: 'pecs-mobility', mode: 'detailed', exercises: [{ name: 'Chest Press', notes }],
+  })).body.workout;
+  const saved = async () => (await call('GET', DAY)).body.exercises[0].savedNotes;
+
+  await logNote('elbow in');
+  const workout = await logNote(' slow lowering ');
+  await logNote('');
+  assert.deepEqual(await saved(), ['slow lowering', 'elbow in']);
+  await logNote('elbow in');
+  assert.deepEqual(await saved(), ['elbow in', 'slow lowering']);
+
+  await call('PUT', `/api/logged-workouts/${workout.id}`, { exercises: [{ name: 'Chest Press', notes: 'wide stance' }] });
+  assert.deepEqual(await saved(), ['wide stance', 'elbow in', 'slow lowering']);
+
+  await call('PUT', `/api/exercises/${press.id}`, { savedNotes: ['elbow in'] });
+  assert.deepEqual(await saved(), ['elbow in']);
+}));
+
+test('migration 11 fixes the two exercises, and leaves one edited since', async () => {
+  const row = { ...press, id: 'exercise-compound-pulls-inverted-row', name: 'Inverted Row', notes: 'V bar 2nd to last, h bar 4' };
+  const chess = { ...press, id: 'exercise-pecs-mobility-one-armed-standing-chess-press', name: 'One armed Standing chess press' };
+  const memory = memoryContainer([row, chess]);
+  assert.equal((await fixes.up(memory)).changed.length, 2);
+  assert.equal(memory.store.get(row.id).variations[0].cableSetting, '2nd to last V/4H');
+  assert.equal(memory.store.get(chess.id).name, 'Standing Chest Press');
+  assert.equal(memory.store.get(chess.id).variations[0].name, 'Single Arm');
+  assert.deepEqual(await fixes.up(memory), { changed: [] });
+
+  const edited = memoryContainer([{ ...row, notes: 'mine' }, { ...chess, name: 'My press' }]);
+  assert.deepEqual(await fixes.up(edited), { changed: [] });
+});
 
 test('migration 10 moves notes that are only notches, once', async () => {
   const words = { ...press, id: 'words', notes: 'V bar 2nd to last, h bar 4' };

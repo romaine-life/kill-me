@@ -22,6 +22,7 @@ import { stepCount, countOrTarget } from '../utils/stepCount.js';
 import { getDefaultVariation, isAlreadyDefault } from '../utils/exerciseDefault.js';
 import { usesCable } from '../utils/cableSetting.js';
 import { CableNotches } from './CableNotches.jsx';
+import { NotePicker } from './NotePicker.jsx';
 import { MassageForm } from './MassageForm.jsx';
 
 // −/+ buttons under a reps or sets field, so a count can be kept during the
@@ -306,6 +307,7 @@ export function LogTab({
             reps: saved.reps ?? matchedVar.targetReps ?? '',
             sets: saved.sets ?? matchedVar.targetSets ?? '',
             cableSetting: saved.cableSetting ?? matchedVar.cableSetting ?? '',
+            notes: saved.notes ?? '',
             useAsDefault: false,
           };
         }
@@ -321,6 +323,7 @@ export function LogTab({
           sets: '',
           targetSets: dv.targetSets ?? '',
           cableSetting: dv.cableSetting ?? '',
+          notes: '',
           useAsDefault: false,
         };
       });
@@ -337,6 +340,7 @@ export function LogTab({
           reps: ex.reps ?? '',
           sets: ex.sets ?? '',
           cableSetting: ex.cableSetting ?? '',
+          notes: ex.notes ?? '',
           useAsDefault: false,
         });
       }
@@ -1096,6 +1100,11 @@ export function LogTab({
                                   />
                                 </label>
                               </div>
+                              <NotePicker
+                                value={exercise.notes}
+                                choices={[...new Set([...(exDef?.savedNotes || []), exDef?.notes].filter(Boolean))]}
+                                onChange={(value) => updateExercise(idx, 'notes', value)}
+                              />
                               {(() => {
                                 // Nothing to promote when the entered values already are the default.
                                 const alreadyDefault = isAlreadyDefault(exDef, exercise);
