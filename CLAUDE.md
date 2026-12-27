@@ -9,7 +9,7 @@ agonizing set of leg extensions under hypnotherapy coaching.
 
 nelsonpc has no Docker. Do not report missing local Docker as a blocker. While CI is off
 (kb `ci-off-while-bootstrapping-anvil`) no suite builds the image: the release by hand below
-builds it in a throwaway WSL distro and runs its `--self-test`.
+builds it in a pod of the home cluster and runs its `--self-test`.
 
 ## Done means live
 
@@ -21,14 +21,14 @@ change itself, by hand. Once the change works:
 
 1. Run the backend's and frontend's tests and lint (Development, below); fix any failure.
 2. Land it straight on main: rebase on origin/main, `git push origin HEAD:main`.
-3. Release it by hand as kb `web-app-release-by-hand-ci-off` says, step for step
-   (`genesis kb show web-app-release-by-hand-ci-off`): Azure through `genesis azure request
-   --no-wait ...`, then `genesis azure wait <id>` and `genesis azure login`; the build's npm
-   token through `genesis bao token forgejo-packages -- <the build command>`, which hands it to
-   that command alone as `FORGEJO_PACKAGES_TOKEN` (never printed or written).
+3. Release it by hand as nelsong6/home-cluster's README says, "A web image by hand", for an
+   app on AKS: `image/make.sh romaine-life/kill-me main vX.Y.Z aks` (one past the newest tag)
+   builds and self-tests the image, then waits for Nelson to press Connect on a Tailscale link
+   so AKS can fetch it. Then pin the image, version and release date in `k8s/values.yaml`, push
+   that to main, and tag the built commit. For v1.5.23, the first release from Linux, Nelson had
+   the session push the built image to romainecr with this PC's `az` sign-in instead of the
+   Tailscale handover. That was for that release: ask before using that sign-in again.
 4. Check the release you made is what `/api/version` shows, and the change itself live.
-
-genesis is on PATH at `D:\Programs\genesis`; the kb is `genesis kb search <words>`.
 
 ## The 17-Day Synergy System
 
